@@ -1,0 +1,54 @@
+# Supported technologies and limitations
+
+## Supported
+
+- **Languages**: JavaScript and TypeScript (`.js .jsx .mjs .cjs .ts .tsx .mts .cts`).
+- **Frameworks with dedicated source modeling**: Express, Koa (incl. `@koa/router`),
+  Fastify, Hono, Next.js (App Router route handlers, pages, server actions, Pages
+  API routes), NestJS (parameter decorators, injected services), React (JSX),
+  browser DOM, `ws`/socket.io handlers.
+- **Data access**: mysql/mysql2, pg, knex, sequelize, Prisma (`$queryRawUnsafe`),
+  TypeORM (`query`), better-sqlite3/sqlite, Mongoose/MongoDB.
+- **Infrastructure**: Dockerfile, docker-compose, GitHub Actions, `.env` files.
+- **Lockfiles**: package-lock.json / npm-shrinkwrap.json (v1–v3), pnpm-lock.yaml, yarn.lock (v1 and berry).
+
+## Not supported (reported as unsupported)
+
+Python, Go, Java, Kotlin, PHP, C#, Ruby, Rust, Swift, Scala, C/C++, shell,
+Terraform/HCL, SQL files, Vue/Svelte/Astro single-file components. Their files
+are scanned for secrets only and lower the coverage percentage.
+
+## Known limitations (false negatives)
+
+- **Unknown library functions do not propagate taint.** `const x = lib.transform(req.query.q)`
+  is not tainted unless `transform` is a known propagator or a project function.
+  This keeps false positives low at the cost of missing some flows.
+- **No modeling of persisted data**: stored XSS / second-order injection
+  (data written to a database, read back later) is not detected.
+- **Dynamic dispatch**: calls through computed properties, `call`/`apply`,
+  dependency-injection containers other than NestJS constructor injection, and
+  event emitters are not resolved.
+- **Object fields** are tracked coarsely: assigning a tainted value to `obj.a`
+  taints `obj` as a whole.
+- **Authorization rules** (`js/sensitive-route-without-auth`, `js/potential-idor`)
+  are heuristics: they look for middleware and ownership checks in the handler
+  and cannot see authorization done in gateways, policies or the data layer.
+- **Security headers / rate limiting** configured in a reverse proxy, CDN or
+  API gateway are invisible to static analysis.
+- Taint analysis has a per-file time budget; very large generated files may time out (reported).
+
+## Known false-positive scenarios
+
+- Custom sanitizers or validators gmtest does not know. Validation functions
+  named `isX`/`validateX`/`checkX` used as guards are recognized; others can be
+  handled with an inline `gmtest-ignore-next-line <rule> -- reason`.
+- Schema validation (zod/joi/yup) reduces confidence to `low` for injection
+  sinks rather than suppressing them, because a validated string can still
+  contain metacharacters — review and suppress when the schema is restrictive
+  (e.g. `z.string().uuid()`).
+- `js/permissive-cors` on intentionally public APIs.
+- `secrets/google-api-key` for Firebase web keys, which are public by design.
+- `secrets/hardcoded-credential` on high-entropy non-secret values (hashes, IDs).
+- `docker/runs-as-root` when the orchestrator enforces a non-root user.
+
+Every rule's specific notes are in the [rule catalog](rules.md).

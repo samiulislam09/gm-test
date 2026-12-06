@@ -25,7 +25,13 @@ interface Manifest {
   workspaces?: string[] | { packages?: string[] };
 }
 
-const PROJECT_MARKERS = ['package.json', '.git', 'gmtest.config.json', 'gmtest.config.ts', 'gmtest.config.js'];
+const PROJECT_MARKERS = [
+  'package.json',
+  '.git',
+  'gmtest.config.json',
+  'gmtest.config.ts',
+  'gmtest.config.js',
+];
 
 /**
  * Finds the project root by walking up from `start` until a directory with a
@@ -108,8 +114,14 @@ export function detectProject(root: string): ProjectInfo {
   };
   const workspaces = workspaceGlobs(root, manifest);
 
-  const lockfiles = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', 'bun.lock']
-    .filter((f) => existsSync(path.join(root, f)));
+  const lockfiles = [
+    'package-lock.json',
+    'npm-shrinkwrap.json',
+    'yarn.lock',
+    'pnpm-lock.yaml',
+    'bun.lockb',
+    'bun.lock',
+  ].filter((f) => existsSync(path.join(root, f)));
   let packageManager: PackageManager = 'unknown';
   if (lockfiles.some((f) => f === 'package-lock.json' || f === 'npm-shrinkwrap.json')) packageManager = 'npm';
   else if (lockfiles.includes('yarn.lock')) packageManager = 'yarn';

@@ -66,11 +66,39 @@ export function renderHtml(model: ReportModel): string {
     <tr><th>Rules executed / skipped</th><td>${cov.rulesExecuted} / ${cov.rulesSkipped}</td></tr>
     <tr><th>Coverage</th><td>${cov.coveragePercent === null ? 'n/a' : `${cov.coveragePercent}%`} <small>= ${e(cov.formula)}</small></td></tr>
   </table>
-  ${details('Files not fully analyzed', notAnalyzed.map((f) => `<tr><td><code>${e(f.path)}</code></td><td>${e(f.status)}</td><td>${e(f.reason ?? '')}</td></tr>`), ['File', 'Status', 'Reason'])}
-  ${details('Skipped rules', skippedRules.map((r) => `<tr><td><code>${e(r.ruleId)}</code></td><td>${e(r.reason ?? '')}</td></tr>`), ['Rule', 'Reason'])}
-  ${details('Analyzer failures', result.coverage.failures.map((f) => `<tr><td>${e(f.analyzer)}</td><td><code>${e(f.file ?? '')}</code></td><td>${e(f.message)}</td></tr>`), ['Analyzer', 'File', 'Message'])}
-  ${details('Excluded directories', result.coverage.excludedDirectories.map((d) => `<tr><td><code>${e(d.relPath)}</code></td><td>${e(d.reason)}</td></tr>`), ['Directory', 'Reason'])}
-  ${details('Excluded files', excluded.map((f) => `<tr><td><code>${e(f.path)}</code></td><td>${e(f.reason ?? '')}</td></tr>`), ['File', 'Reason'])}
+  ${details(
+    'Files not fully analyzed',
+    notAnalyzed.map(
+      (f) =>
+        `<tr><td><code>${e(f.path)}</code></td><td>${e(f.status)}</td><td>${e(f.reason ?? '')}</td></tr>`,
+    ),
+    ['File', 'Status', 'Reason'],
+  )}
+  ${details(
+    'Skipped rules',
+    skippedRules.map((r) => `<tr><td><code>${e(r.ruleId)}</code></td><td>${e(r.reason ?? '')}</td></tr>`),
+    ['Rule', 'Reason'],
+  )}
+  ${details(
+    'Analyzer failures',
+    result.coverage.failures.map(
+      (f) =>
+        `<tr><td>${e(f.analyzer)}</td><td><code>${e(f.file ?? '')}</code></td><td>${e(f.message)}</td></tr>`,
+    ),
+    ['Analyzer', 'File', 'Message'],
+  )}
+  ${details(
+    'Excluded directories',
+    result.coverage.excludedDirectories.map(
+      (d) => `<tr><td><code>${e(d.relPath)}</code></td><td>${e(d.reason)}</td></tr>`,
+    ),
+    ['Directory', 'Reason'],
+  )}
+  ${details(
+    'Excluded files',
+    excluded.map((f) => `<tr><td><code>${e(f.path)}</code></td><td>${e(f.reason ?? '')}</td></tr>`),
+    ['File', 'Reason'],
+  )}
 </section>
 
 <section>
@@ -91,7 +119,8 @@ export function renderHtml(model: ReportModel): string {
 }
 
 function renderFinding(f: Finding): string {
-  const search = `${f.ruleId} ${f.title} ${f.location.file} ${f.evidence.message} ${f.cwe.join(' ')}`.toLowerCase();
+  const search =
+    `${f.ruleId} ${f.title} ${f.location.file} ${f.evidence.message} ${f.cwe.join(' ')}`.toLowerCase();
   const trace = f.trace?.length
     ? `<ol class="trace">${f.trace.map((s) => `<li><span class="k">${e(s.kind)}</span> <code>${e(s.file)}:${s.line}</code> ${e(s.description)}${s.snippet ? `<br><code class="snip">${e(s.snippet)}</code>` : ''}</li>`).join('')}</ol>`
     : '';

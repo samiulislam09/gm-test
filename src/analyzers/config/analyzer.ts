@@ -30,11 +30,21 @@ export function checkEnvFile(text: string, relPath: string): ConfigIssue[] {
     const value = m[2]!.replace(/^["']|["']$/g, '').trim();
     if (value && !firstValueLine) firstValueLine = i + 1;
     if (value && isPublicSecretName(m[1]!)) {
-      issues.push({ rule: R.envPublicSecret, line: i + 1, snippet: redactLine(line.trim(), value), message: `${m[1]} will be embedded into the client bundle.` });
+      issues.push({
+        rule: R.envPublicSecret,
+        line: i + 1,
+        snippet: redactLine(line.trim(), value),
+        message: `${m[1]} will be embedded into the client bundle.`,
+      });
     }
   });
   if (firstValueLine && !ENV_TEMPLATE.test(path.posix.basename(relPath))) {
-    issues.push({ rule: R.envCommitted, line: firstValueLine, snippet: '(values redacted)', message: `${relPath} contains values and is not ignored by .gitignore.` });
+    issues.push({
+      rule: R.envCommitted,
+      line: firstValueLine,
+      snippet: '(values redacted)',
+      message: `${relPath} contains values and is not ignored by .gitignore.`,
+    });
   }
   return issues;
 }
@@ -48,10 +58,19 @@ export const configAnalyzer: Analyzer = {
   async run(ctx: AnalyzerContext): Promise<Finding[]> {
     const files = ctx.files.filter((f) => KINDS.has(f.kind));
     const kindsPresent = new Set(files.map((f) => f.kind));
-    const ruleKind = (id: string) => (id.startsWith('docker/') ? 'dockerfile' : id.startsWith('compose/') ? 'compose' : id.startsWith('gha/') ? 'github-workflow' : 'env');
+    const ruleKind = (id: string) =>
+      id.startsWith('docker/')
+        ? 'dockerfile'
+        : id.startsWith('compose/')
+          ? 'compose'
+          : id.startsWith('gha/')
+            ? 'github-workflow'
+            : 'env';
     for (const rule of CONFIG_RULE_LIST) {
-      if (!ctx.isRuleEnabled(rule.id)) ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, 'disabled by configuration');
-      else if (!kindsPresent.has(ruleKind(rule.id) as DiscoveredFile['kind'])) ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, `no ${ruleKind(rule.id)} files in scope`);
+      if (!ctx.isRuleEnabled(rule.id))
+        ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, 'disabled by configuration');
+      else if (!kindsPresent.has(ruleKind(rule.id) as DiscoveredFile['kind']))
+        ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, `no ${ruleKind(rule.id)} files in scope`);
       else ctx.coverage.ruleExecuted(rule.id, ANALYZER_ID);
     }
     // .gitignore-d env files are excluded at discovery, so an env file in scope is not ignored.
@@ -63,7 +82,9 @@ export const configAnalyzer: Analyzer = {
       async (file) => {
         try {
           const buf = await readFile(file.absPath);
-          const hash = sha256(Buffer.concat([buf, Buffer.from(file.kind === 'dockerfile' ? `\0${hasDockerignore}` : '')]));
+          const hash = sha256(
+            Buffer.concat([buf, Buffer.from(file.kind === 'dockerfile' ? `\0${hasDockerignore}` : '')]),
+          );
           const key = `${ANALYZER_ID}:${file.relPath}`;
           const cached = ctx.cache.get(key, hash);
           if (cached) {

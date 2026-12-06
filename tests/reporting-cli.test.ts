@@ -21,7 +21,11 @@ class Capture {
 async function cli(args: string[], cwd: string) {
   const stdout = new Capture();
   const stderr = new Capture();
-  const code = await run(args, { cwd, stdout: stdout as unknown as NodeJS.WriteStream, stderr: stderr as unknown as NodeJS.WriteStream });
+  const code = await run(args, {
+    cwd,
+    stdout: stdout as unknown as NodeJS.WriteStream,
+    stderr: stderr as unknown as NodeJS.WriteStream,
+  });
   return { code, out: stdout.text, err: stderr.text };
 }
 
@@ -37,7 +41,11 @@ describe('reporters', () => {
     const json = JSON.parse(render(buildReportModel(r, opts), 'json', { color: false, verbose: false }));
     expect(json.schemaVersion).toBe('1.0.0');
     expect(json.summary.passed).toBe(false);
-    expect(json.findings[0]).toMatchObject({ ruleId: 'js/command-injection', severity: 'critical', location: { file: 'src/app.js', line: 4 } });
+    expect(json.findings[0]).toMatchObject({
+      ruleId: 'js/command-injection',
+      severity: 'critical',
+      location: { file: 'src/app.js', line: 4 },
+    });
     expect(json.coverage.summary.formula).toContain('analyzed');
     expect(json.disclaimer).toMatch(/not proof/);
   });
@@ -57,7 +65,9 @@ describe('reporters', () => {
 
   it('HTML report escapes project content and pins its script with a CSP hash', async () => {
     const r = await scanProject({
-      files: { 'src/<img src=x onerror=alert(1)>.js': `const { exec } = require('child_process');\nexec('ls ' + process.argv[2] + '</script><script>alert(1)</script>');` },
+      files: {
+        'src/<img src=x onerror=alert(1)>.js': `const { exec } = require('child_process');\nexec('ls ' + process.argv[2] + '</script><script>alert(1)</script>');`,
+      },
     });
     const html = render(buildReportModel(r, opts), 'html', { color: false, verbose: false });
     expect(html).not.toContain('<img src=x');
@@ -68,7 +78,11 @@ describe('reporters', () => {
   });
 
   it('terminal output neutralizes escape sequences from scanned files', async () => {
-    const r = await scanProject({ files: { 'src/a.js': `const { exec } = require('child_process');\nexec('ls \u001b[2J\u001b]0;pwned\u0007' + process.argv[2]);` } });
+    const r = await scanProject({
+      files: {
+        'src/a.js': `const { exec } = require('child_process');\nexec('ls \u001b[2J\u001b]0;pwned\u0007' + process.argv[2]);`,
+      },
+    });
     const text = render(buildReportModel(r, opts), 'terminal', { color: false, verbose: true });
     expect(text).not.toContain('\u001b');
     expect(text).not.toContain('\u0007');
@@ -120,7 +134,9 @@ describe('CLI', () => {
     expect(existsSync(path.join(dir, 'reports', 'gmtest-report.sarif'))).toBe(true);
     const rep = await cli(['report', '--format', 'json'], dir);
     expect(rep.code).toBe(1);
-    expect(JSON.parse(rep.out).findings.some((f: { ruleId: string }) => f.ruleId === 'js/command-injection')).toBe(true);
+    expect(
+      JSON.parse(rep.out).findings.some((f: { ruleId: string }) => f.ruleId === 'js/command-injection'),
+    ).toBe(true);
   });
 
   it('refuses report.output from config that escapes the project', async () => {
@@ -157,6 +173,8 @@ describe('CLI', () => {
     const a = JSON.parse((await cli(['test', '--format', 'json'], dir)).out);
     const b = JSON.parse((await cli(['test', '--format', 'json'], dir)).out);
     expect(b.meta.cache.hits).toBeGreaterThan(0);
-    expect(b.findings.map((f: { fingerprint: string }) => f.fingerprint)).toEqual(a.findings.map((f: { fingerprint: string }) => f.fingerprint));
+    expect(b.findings.map((f: { fingerprint: string }) => f.fingerprint)).toEqual(
+      a.findings.map((f: { fingerprint: string }) => f.fingerprint),
+    );
   });
 });

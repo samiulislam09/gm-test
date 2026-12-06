@@ -29,13 +29,19 @@ describe('coverage accounting', () => {
     expect(byPath['assets/logo.png']!.status).toBe('excluded');
     expect(r.coverage.excludedDirectories.map((d) => d.relPath)).toContain('dist');
     const s = r.coverage.summary;
-    const expected = Math.round(((s.filesAnalyzed + 0.5 * s.filesPartiallyAnalyzed) / (s.filesDiscovered - s.filesExcluded)) * 1000) / 10;
+    const expected =
+      Math.round(
+        ((s.filesAnalyzed + 0.5 * s.filesPartiallyAnalyzed) / (s.filesDiscovered - s.filesExcluded)) * 1000,
+      ) / 10;
     expect(s.coveragePercent).toBe(expected);
     expect(s.filesDiscovered).toBe(r.coverage.files.length);
   });
 
   it('records skipped rules with reasons', async () => {
-    const r = await scanProject({ files: { 'src/a.ts': 'export {}' }, config: { analysis: { taintAnalysis: false }, rules: { disable: ['secrets/*'] } } });
+    const r = await scanProject({
+      files: { 'src/a.ts': 'export {}' },
+      config: { analysis: { taintAnalysis: false }, rules: { disable: ['secrets/*'] } },
+    });
     const sqli = r.coverage.rules.find((x) => x.ruleId === 'js/sql-injection');
     expect(sqli?.status).toBe('skipped');
     expect(sqli?.reason).toMatch(/taintAnalysis/);
@@ -43,7 +49,10 @@ describe('coverage accounting', () => {
   });
 
   it('excludes files above maxFileSize with an explanation', async () => {
-    const r = await scanProject({ files: { 'src/big.js': `// ${'x'.repeat(5000)}` }, config: { scan: { maxFileSize: 1000 } } });
+    const r = await scanProject({
+      files: { 'src/big.js': `// ${'x'.repeat(5000)}` },
+      config: { scan: { maxFileSize: 1000 } },
+    });
     const big = r.coverage.files.find((f) => f.path === 'src/big.js');
     expect(big?.status).toBe('excluded');
     expect(big?.reason).toMatch(/maxFileSize/);
@@ -82,13 +91,22 @@ describe('discovery', () => {
     const link = r.coverage.files.find((f) => f.path === 'linked');
     expect(link?.status).toBe('excluded');
     expect(r.coverage.files.some((f) => f.path.startsWith('linked/'))).toBe(false);
-    const r2 = await scan({ cwd: dir, useCache: false, overrideConfig: (c) => ({ ...c, scan: { ...c.scan, followSymlinks: true } }) });
+    const r2 = await scan({
+      cwd: dir,
+      useCache: false,
+      overrideConfig: (c) => ({ ...c, scan: { ...c.scan, followSymlinks: true } }),
+    });
     expect(r2.coverage.files.find((f) => f.path === 'linked')?.reason).toMatch(/outside the project root/);
   });
 
   it('finds the workspace root of a monorepo from a package directory', () => {
-    const dir = makeProject({ files: { 'packages/api/package.json': '{"name":"api"}', 'packages/api/src/x.ts': '' } });
-    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'mono', workspaces: ['packages/*'] }));
+    const dir = makeProject({
+      files: { 'packages/api/package.json': '{"name":"api"}', 'packages/api/src/x.ts': '' },
+    });
+    writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'mono', workspaces: ['packages/*'] }),
+    );
     mkdirSync(path.join(dir, '.git'));
     expect(findProjectRoot(path.join(dir, 'packages/api/src'))).toBe(dir);
   });
@@ -96,7 +114,10 @@ describe('discovery', () => {
 
 describe('configuration', () => {
   it('rejects unknown keys and invalid values with readable messages', async () => {
-    const dir = makeProject({ files: {}, config: { scan: { incldue: ['src'] }, report: { failOn: 'severe' } } });
+    const dir = makeProject({
+      files: {},
+      config: { scan: { incldue: ['src'] }, report: { failOn: 'severe' } },
+    });
     await expect(loadConfig(dir)).rejects.toThrow(UsageError);
     await expect(loadConfig(dir)).rejects.toThrow(/scan|report\.failOn/);
   });

@@ -37,7 +37,10 @@ export function initialConfig(): Record<string, unknown> {
   };
 }
 
-export async function initCommand(opts: InitOptions, io: { cwd: string; stdout: NodeJS.WriteStream }): Promise<number> {
+export async function initCommand(
+  opts: InitOptions,
+  io: { cwd: string; stdout: NodeJS.WriteStream },
+): Promise<number> {
   const root = findProjectRoot(io.cwd);
   const existing = findConfigFile(root);
   const target = path.join(root, CONFIG_FILENAMES[0]);
@@ -64,7 +67,9 @@ export async function initCommand(opts: InitOptions, io: { cwd: string; stdout: 
     const pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
     pkg.scripts ??= {};
     if (pkg.scripts.security && pkg.scripts.security !== 'gm test') {
-      io.stdout.write(`package.json already has a "security" script (${pkg.scripts.security}); left unchanged.\n`);
+      io.stdout.write(
+        `package.json already has a "security" script (${pkg.scripts.security}); left unchanged.\n`,
+      );
     } else {
       pkg.scripts.security = 'gm test';
       const indent = /^(\s+)"/m.exec(raw)?.[1] ?? '  ';

@@ -64,8 +64,7 @@ import {
 } from './specs.js';
 
 export type TaintOrigin =
-  | { type: 'source'; label: string; kind: SourceKind }
-  | { type: 'param'; index: number; label: string };
+  { type: 'source'; label: string; kind: SourceKind } | { type: 'param'; index: number; label: string };
 
 export type Shape = 'request' | 'message';
 
@@ -252,7 +251,13 @@ export class TaintEngine {
     return { ...t, steps: trimSteps([...t.steps, s]) };
   }
 
-  private sourceTaint(node: ts.Node, fctx: FileCtx, label: string, kind: SourceKind, extra: Partial<Taint> = {}): Taint {
+  private sourceTaint(
+    node: ts.Node,
+    fctx: FileCtx,
+    label: string,
+    kind: SourceKind,
+    extra: Partial<Taint> = {},
+  ): Taint {
     return {
       origin: { type: 'source', label, kind },
       steps: [this.step(node, fctx, 'source', `untrusted input: ${label}`)],
@@ -281,7 +286,8 @@ export class TaintEngine {
     } else if (ts.isReturnStatement(st)) {
       if (st.expression) {
         const t = this.evalExpr(st.expression, env, ctx);
-        if (t) ctx.returns.push(this.withStep(t, this.step(st, ctx.fctx, 'return', 'returned from function')));
+        if (t)
+          ctx.returns.push(this.withStep(t, this.step(st, ctx.fctx, 'return', 'returned from function')));
       }
     } else if (ts.isIfStatement(st)) {
       this.execIf(st, env, ctx);
@@ -291,7 +297,8 @@ export class TaintEngine {
       const t = this.evalExpr(st.expression, env, ctx);
       ctx.conditional++;
       if (ts.isVariableDeclarationList(st.initializer)) {
-        for (const d of st.initializer.declarations) this.bindName(d.name, t && { ...t, shape: undefined, whole: false }, env, ctx, false);
+        for (const d of st.initializer.declarations)
+          this.bindName(d.name, t && { ...t, shape: undefined, whole: false }, env, ctx, false);
       } else {
         this.assignTo(st.initializer, t, env, ctx);
       }
@@ -302,7 +309,13 @@ export class TaintEngine {
       if (st.initializer) {
         if (ts.isVariableDeclarationList(st.initializer)) {
           for (const d of st.initializer.declarations) {
-            this.bindName(d.name, d.initializer ? this.evalExpr(d.initializer, env, ctx) : undefined, env, ctx, true);
+            this.bindName(
+              d.name,
+              d.initializer ? this.evalExpr(d.initializer, env, ctx) : undefined,
+              env,
+              ctx,
+              true,
+            );
           }
         } else this.evalExpr(st.initializer, env, ctx);
       }
@@ -384,7 +397,10 @@ export class TaintEngine {
       env.shadow(sym, {
         ...t,
         sanitized,
-        steps: trimSteps([...t.steps, this.step(node, ctx.fctx, 'validation', `validated by guard (${guard.description})`)]),
+        steps: trimSteps([
+          ...t.steps,
+          this.step(node, ctx.fctx, 'validation', `validated by guard (${guard.description})`),
+        ]),
       });
     }
   }
@@ -407,28 +423,50 @@ export class TaintEngine {
         if (!r) return l;
         return {
           symbols: [...l.symbols, ...r.symbols],
-          kinds: l.kinds.filter((k) => r.kinds.includes(k)).length ? l.kinds.filter((k) => r.kinds.includes(k)) : [...new Set([...l.kinds, ...r.kinds])],
+          kinds: l.kinds.filter((k) => r.kinds.includes(k)).length
+            ? l.kinds.filter((k) => r.kinds.includes(k))
+            : [...new Set([...l.kinds, ...r.kinds])],
           positive: l.positive,
           description: `${l.description}, ${r.description}`,
         };
       }
       const eq = op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.EqualsEqualsToken;
-      const neq = op === ts.SyntaxKind.ExclamationEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
+      const neq =
+        op === ts.SyntaxKind.ExclamationEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
       if (eq || neq) {
         // typeof x === 'string' → x cannot be an object (prevents operator injection)
-        for (const [a, b] of [[e.left, e.right], [e.right, e.left]] as const) {
+        for (const [a, b] of [
+          [e.left, e.right],
+          [e.right, e.left],
+        ] as const) {
           const sa = skipOuter(a);
           if (ts.isTypeOfExpression(sa) && stringValue(b)) {
             const syms = this.taintedSymbols(sa.expression, env);
             if (syms.length) {
-              return { symbols: syms, kinds: ['nosql', 'mass-assignment'], positive: eq ? positive : !positive, description: `typeof check` };
+              return {
+                symbols: syms,
+                kinds: ['nosql', 'mass-assignment'],
+                positive: eq ? positive : !positive,
+                description: `typeof check`,
+              };
             }
           }
         }
-        const lit = stringValue(e.right) !== undefined ? e.left : stringValue(e.left) !== undefined ? e.right : undefined;
+        const lit =
+          stringValue(e.right) !== undefined
+            ? e.left
+            : stringValue(e.left) !== undefined
+              ? e.right
+              : undefined;
         if (lit) {
           const syms = this.taintedSymbols(lit, env, true);
-          if (syms.length) return { symbols: syms, kinds: ALL_KINDS, positive: eq ? positive : !positive, description: 'comparison with a constant' };
+          if (syms.length)
+            return {
+              symbols: syms,
+              kinds: ALL_KINDS,
+              positive: eq ? positive : !positive,
+              description: 'comparison with a constant',
+            };
         }
       }
       return undefined;
@@ -438,15 +476,25 @@ export class TaintEngine {
     }
     if (ts.isCallExpression(e)) {
       const callee = skipOuter(e.expression);
-      const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : undefined;
+      const name = ts.isPropertyAccessExpression(callee)
+        ? callee.name.text
+        : ts.isIdentifier(callee)
+          ? callee.text
+          : undefined;
       if (!name) return undefined;
       // x.startsWith('/') / x.includes('..') — the tainted value is the receiver: only path/URL shape checks.
       if (ts.isPropertyAccessExpression(callee)) {
         const recvSyms = this.taintedSymbols(callee.expression, env, true);
-        if (recvSyms.length && ['startsWith', 'endsWith', 'includes', 'indexOf', 'match', 'test'].includes(name)) {
+        if (
+          recvSyms.length &&
+          ['startsWith', 'endsWith', 'includes', 'indexOf', 'match', 'test'].includes(name)
+        ) {
           const arg = e.arguments[0];
           const argText = arg ? stringValue(arg) : undefined;
-          const negativeCheck = (name === 'includes' || name === 'indexOf') && argText !== undefined && /\.\.|\/\/|\\/.test(argText);
+          const negativeCheck =
+            (name === 'includes' || name === 'indexOf') &&
+            argText !== undefined &&
+            /\.\.|\/\/|\\/.test(argText);
           return {
             symbols: recvSyms,
             kinds: ['path', 'redirect', 'ssrf'],
@@ -484,11 +532,20 @@ export class TaintEngine {
   // Bindings
   // ---------------------------------------------------------------------------
 
-  private bindName(name: ts.BindingName, t: Taint | undefined, env: Env, ctx: RunCtx, isDeclaration: boolean): void {
+  private bindName(
+    name: ts.BindingName,
+    t: Taint | undefined,
+    env: Env,
+    ctx: RunCtx,
+    isDeclaration: boolean,
+  ): void {
     if (ts.isIdentifier(name)) {
       const sym = this.symbolOf(name);
       if (!sym) return;
-      const value = t && !t.shape ? this.withStep(t, this.step(name, ctx.fctx, 'propagation', `assigned to \`${name.text}\``)) : t;
+      const value =
+        t && !t.shape
+          ? this.withStep(t, this.step(name, ctx.fctx, 'propagation', `assigned to \`${name.text}\``))
+          : t;
       env.set(sym, value, isDeclaration || ctx.conditional === 0);
       return;
     }
@@ -497,7 +554,11 @@ export class TaintEngine {
         let elT: Taint | undefined;
         if (el.dotDotDotToken) elT = t;
         else {
-          const prop = el.propertyName ? propName(el.propertyName) : ts.isIdentifier(el.name) ? el.name.text : undefined;
+          const prop = el.propertyName
+            ? propName(el.propertyName)
+            : ts.isIdentifier(el.name)
+              ? el.name.text
+              : undefined;
           elT = t && prop ? this.memberTaint(t, prop, el, ctx.fctx) : undefined;
         }
         if (el.initializer) elT = union(elT, this.evalExpr(el.initializer, env, ctx));
@@ -516,7 +577,14 @@ export class TaintEngine {
     const e = skipOuter(target);
     if (ts.isIdentifier(e)) {
       const sym = this.symbolOf(e);
-      if (sym) env.set(sym, t ? this.withStep(t, this.step(e, ctx.fctx, 'propagation', `assigned to \`${e.text}\``)) : undefined, ctx.conditional === 0);
+      if (sym)
+        env.set(
+          sym,
+          t
+            ? this.withStep(t, this.step(e, ctx.fctx, 'propagation', `assigned to \`${e.text}\``))
+            : undefined,
+          ctx.conditional === 0,
+        );
       return;
     }
     if ((ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) && t) {
@@ -600,7 +668,13 @@ export class TaintEngine {
     if (params.length === 0) return seeds;
     const req = (i: number, label: string, kind: SourceKind = 'http') => {
       const p = params[i];
-      if (p) seeds.set(i, { origin: { type: 'source', label, kind }, steps: [], sanitized: NO_KINDS, shape: 'request' });
+      if (p)
+        seeds.set(i, {
+          origin: { type: 'source', label, kind },
+          steps: [],
+          sanitized: NO_KINDS,
+          shape: 'request',
+        });
     };
     const value = (i: number, label: string, kind: SourceKind, whole = false) => {
       const p = params[i];
@@ -618,7 +692,11 @@ export class TaintEngine {
         const name = call && ts.isIdentifier(call.expression) ? call.expression.text : undefined;
         if (!name) continue;
         if (name === 'Req' || name === 'Request') req(i, paramName(i) || 'request');
-        else if (['Body', 'Query', 'Param', 'Headers', 'UploadedFile', 'UploadedFiles', 'Ip', 'HostParam'].includes(name)) {
+        else if (
+          ['Body', 'Query', 'Param', 'Headers', 'UploadedFile', 'UploadedFiles', 'Ip', 'HostParam'].includes(
+            name,
+          )
+        ) {
           const arg = call ? stringValue(call.arguments[0]) : undefined;
           value(i, `@${name}(${arg ? `'${arg}'` : ''})`, 'http', name === 'Body' && !arg);
         }
@@ -629,7 +707,11 @@ export class TaintEngine {
     // Typed request parameters.
     params.forEach((p, i) => {
       const typeText = p.type?.getText(fctx.sf) ?? '';
-      if (/^(express\.)?Request\b|\b(NextRequest|NextApiRequest|FastifyRequest|IncomingMessage|ExpressRequest|HonoRequest)\b/.test(typeText)) {
+      if (
+        /^(express\.)?Request\b|\b(NextRequest|NextApiRequest|FastifyRequest|IncomingMessage|ExpressRequest|HonoRequest)\b/.test(
+          typeText,
+        )
+      ) {
         req(i, paramName(i) || 'request');
       }
     });
@@ -639,7 +721,12 @@ export class TaintEngine {
     const exported = isExported(fn);
 
     // Next.js App Router route handlers: export async function GET(request, { params })
-    if (/(^|\/)route\.[cm]?[jt]sx?$/.test(fctx.file) && fnName && NEXT_ROUTE_EXPORTS.has(fnName) && exported) {
+    if (
+      /(^|\/)route\.[cm]?[jt]sx?$/.test(fctx.file) &&
+      fnName &&
+      NEXT_ROUTE_EXPORTS.has(fnName) &&
+      exported
+    ) {
       req(0, paramName(0) || 'request');
       if (params[1]) req(1, 'context');
       return seeds;
@@ -651,7 +738,9 @@ export class TaintEngine {
     }
     // Next.js server actions: arguments come straight from the client.
     if (exported && (fileHasDirective(fctx.sf, 'use server') || functionHasDirective(fn, 'use server'))) {
-      params.forEach((p, i) => value(i, `server action argument \`${p.name.getText(fctx.sf)}\``, 'server-action', true));
+      params.forEach((p, i) =>
+        value(i, `server action argument \`${p.name.getText(fctx.sf)}\``, 'server-action', true),
+      );
       return seeds;
     }
 
@@ -664,7 +753,11 @@ export class TaintEngine {
     }
 
     // Conventional (req, res) handler signature — controllers defined apart from their routes.
-    if (params.length >= 2 && /^(req|request)$/.test(paramName(0)) && /^(res|response|reply|resp)$/.test(paramName(1))) {
+    if (
+      params.length >= 2 &&
+      /^(req|request)$/.test(paramName(0)) &&
+      /^(res|response|reply|resp)$/.test(paramName(1))
+    ) {
       req(0, paramName(0));
       return seeds;
     }
@@ -680,18 +773,50 @@ export class TaintEngine {
       const method = chain[chain.length - 1];
       const event = stringValue(parent.arguments[0]);
       if (method === 'addEventListener' && event === 'message') {
-        seeds.set(0, { origin: { type: 'source', label: `${paramName(0) || 'event'}`, kind: 'message' }, steps: [], sanitized: NO_KINDS, shape: 'message' });
+        seeds.set(0, {
+          origin: { type: 'source', label: `${paramName(0) || 'event'}`, kind: 'message' },
+          steps: [],
+          sanitized: NO_KINDS,
+          shape: 'message',
+        });
         return seeds;
       }
-      if (method === 'on' && event && !['connection', 'connect', 'close', 'disconnect', 'error', 'open', 'listening', 'end', 'finish', 'exit', 'ready', 'request', 'upgrade', 'data'].includes(event) && /ws|socket|client|conn|peer|channel/i.test(chain.slice(0, -1).join('.'))) {
-        params.forEach((p, i) => value(i, `${event} message \`${p.name.getText(fctx.sf)}\``, 'message', true));
+      if (
+        method === 'on' &&
+        event &&
+        ![
+          'connection',
+          'connect',
+          'close',
+          'disconnect',
+          'error',
+          'open',
+          'listening',
+          'end',
+          'finish',
+          'exit',
+          'ready',
+          'request',
+          'upgrade',
+          'data',
+        ].includes(event) &&
+        /ws|socket|client|conn|peer|channel/i.test(chain.slice(0, -1).join('.'))
+      ) {
+        params.forEach((p, i) =>
+          value(i, `${event} message \`${p.name.getText(fctx.sf)}\``, 'message', true),
+        );
         return seeds;
       }
     }
     if (parent && ts.isBinaryExpression(parent) && parent.right === fn) {
       const chain = memberChain(parent.left);
       if (chain && chain[chain.length - 1] === 'onmessage') {
-        seeds.set(0, { origin: { type: 'source', label: paramName(0) || 'event', kind: 'message' }, steps: [], sanitized: NO_KINDS, shape: 'message' });
+        seeds.set(0, {
+          origin: { type: 'source', label: paramName(0) || 'event', kind: 'message' },
+          steps: [],
+          sanitized: NO_KINDS,
+          shape: 'message',
+        });
       }
     }
     return seeds;
@@ -699,7 +824,8 @@ export class TaintEngine {
 
   private routeRegistration(fn: ts.FunctionLikeDeclaration): 'handler' | 'error-middleware' | undefined {
     const call = fn.parent;
-    if (!call || !ts.isCallExpression(call) || !call.arguments.includes(fn as ts.Expression)) return undefined;
+    if (!call || !ts.isCallExpression(call) || !call.arguments.includes(fn as ts.Expression))
+      return undefined;
     const chain = memberChain(call.expression);
     if (!chain || chain.length < 2) return undefined;
     const method = chain[chain.length - 1]!;
@@ -710,7 +836,9 @@ export class TaintEngine {
       (firstText !== undefined && (firstText.startsWith('/') || firstText === '*')) ||
       (first !== undefined && ts.isRegularExpressionLiteral(first));
     const receiver = chain.slice(0, -1).join('.');
-    const routerLike = /(^|\.)(app|router|server|api|routes?|fastify|instance|r|v\d|admin|auth)$|\(\)$/i.test(receiver) || chain.includes('route');
+    const routerLike =
+      /(^|\.)(app|router|server|api|routes?|fastify|instance|r|v\d|admin|auth)$|\(\)$/i.test(receiver) ||
+      chain.includes('route');
     if (!pathLike && !routerLike) return undefined;
     if (method === 'use' && fn.parameters.length === 4) return 'error-middleware';
     return 'handler';
@@ -734,7 +862,14 @@ export class TaintEngine {
         const label = ts.isIdentifier(param.name) ? param.name.text : `argument ${index + 1}`;
         const t: Taint = {
           origin: { type: 'param', index, label },
-          steps: [this.step(param, fctx, 'propagation', `received as parameter \`${label}\` of ${functionName(fn) ?? 'function'}()`)],
+          steps: [
+            this.step(
+              param,
+              fctx,
+              'propagation',
+              `received as parameter \`${label}\` of ${functionName(fn) ?? 'function'}()`,
+            ),
+          ],
           sanitized: NO_KINDS,
         };
         if (shape) t.shape = shape;
@@ -743,7 +878,11 @@ export class TaintEngine {
       const ctx: RunCtx = { mode: 'summary', hits: [], returns: [], conditional: 0, fctx };
       const ret = this.analyzeFunction(fn, new Env(), ctx, seeds);
       const summary: Summary = { hits: ctx.hits };
-      if (ret && ((index >= 0 && ret.origin.type === 'param' && ret.origin.index === index) || (index < 0 && ret.origin.type === 'source'))) {
+      if (
+        ret &&
+        ((index >= 0 && ret.origin.type === 'param' && ret.origin.index === index) ||
+          (index < 0 && ret.origin.type === 'source'))
+      ) {
         summary.returns = ret;
       }
       this.summaries.set(key, summary);
@@ -766,7 +905,10 @@ export class TaintEngine {
       const sf = decl.getSourceFile();
       if (sf.isDeclarationFile || !this.fileCtx(sf)) continue;
       if (isFunctionLike(decl) && decl.body) return decl;
-      if ((ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl) || ts.isPropertyDeclaration(decl)) && decl.initializer) {
+      if (
+        (ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl) || ts.isPropertyDeclaration(decl)) &&
+        decl.initializer
+      ) {
         const init = skipOuter(decl.initializer);
         if ((ts.isArrowFunction(init) || ts.isFunctionExpression(init)) && init.body) return init;
       }
@@ -784,7 +926,8 @@ export class TaintEngine {
       const sym = this.symbolOf(expr);
       return sym ? env.get(sym) : undefined;
     }
-    if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) return this.evalMember(expr, env, ctx);
+    if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr))
+      return this.evalMember(expr, env, ctx);
     if (ts.isCallExpression(expr)) return this.evalCall(expr, env, ctx);
     if (ts.isNewExpression(expr)) return this.evalNew(expr, env, ctx);
     if (ts.isTemplateExpression(expr)) {
@@ -858,12 +1001,17 @@ export class TaintEngine {
     return undefined;
   }
 
-  private evalMember(expr: ts.PropertyAccessExpression | ts.ElementAccessExpression, env: Env, ctx: RunCtx): Taint | undefined {
+  private evalMember(
+    expr: ts.PropertyAccessExpression | ts.ElementAccessExpression,
+    env: Env,
+    ctx: RunCtx,
+  ): Taint | undefined {
     const chain = memberChain(expr);
     if (chain) {
       const text = chain.join('.');
       const browser = BROWSER_SOURCES.find((s) => s.chain.join('.') === text);
-      if (browser && !this.isShadowedGlobal(expr, chain[0]!)) return this.sourceTaint(expr, ctx.fctx, browser.label, 'browser');
+      if (browser && !this.isShadowedGlobal(expr, chain[0]!))
+        return this.sourceTaint(expr, ctx.fctx, browser.label, 'browser');
       if (text === 'process.argv' || (chain[0] === 'process' && chain[1] === 'argv')) {
         return this.sourceTaint(expr, ctx.fctx, 'process.argv', 'cli');
       }
@@ -888,7 +1036,11 @@ export class TaintEngine {
     if (!ts.isIdentifier(root) || root.text !== head) return false;
     const sym = this.symbolOf(root);
     const decl = sym?.declarations?.[0];
-    return !!decl && !decl.getSourceFile().isDeclarationFile && (ts.isVariableDeclaration(decl) || ts.isParameter(decl));
+    return (
+      !!decl &&
+      !decl.getSourceFile().isDeclarationFile &&
+      (ts.isVariableDeclaration(decl) || ts.isParameter(decl))
+    );
   }
 
   private evalBinary(expr: ts.BinaryExpression, env: Env, ctx: RunCtx): Taint | undefined {
@@ -935,10 +1087,30 @@ export class TaintEngine {
       this.checkSinks(expr, c, argTs, env, ctx);
       const name = c.chain[c.chain.length - 1] ?? '';
       // new Model(req.body)
-      if (/^[A-Z]/.test(name) && !['URL', 'URLSearchParams', 'Error', 'Date', 'RegExp', 'Map', 'Set', 'Response', 'Request', 'Promise', 'Buffer', 'Function', 'TypeError'].includes(name)) {
+      if (
+        /^[A-Z]/.test(name) &&
+        ![
+          'URL',
+          'URLSearchParams',
+          'Error',
+          'Date',
+          'RegExp',
+          'Map',
+          'Set',
+          'Response',
+          'Request',
+          'Promise',
+          'Buffer',
+          'Function',
+          'TypeError',
+        ].includes(name)
+      ) {
         this.checkMassAssignment(expr, argTs, env, ctx, `new ${name}()`);
       }
-      if (['URL', 'URLSearchParams', 'String', 'Buffer'].includes(name) || (c.module === 'url' && c.path.join('.') === 'URL')) {
+      if (
+        ['URL', 'URLSearchParams', 'String', 'Buffer'].includes(name) ||
+        (c.module === 'url' && c.path.join('.') === 'URL')
+      ) {
         const t = argTs[0];
         return t && !t.shape ? { ...t, whole: false } : undefined;
       }
@@ -970,14 +1142,20 @@ export class TaintEngine {
 
     const elementSeed =
       method && recvT && !recvT.shape && CALLBACK_ELEMENT_METHODS.has(method)
-        ? this.withStep({ ...recvT, whole: false }, this.step(call, ctx.fctx, 'propagation', `element passed to ${method}() callback`))
+        ? this.withStep(
+            { ...recvT, whole: false },
+            this.step(call, ctx.fctx, 'propagation', `element passed to ${method}() callback`),
+          )
         : undefined;
-    const argTs = call.arguments.map((a, i) => this.evalArg(a, env, ctx, method === 'reduce' ? undefined : i === 0 ? elementSeed : undefined));
+    const argTs = call.arguments.map((a, i) =>
+      this.evalArg(a, env, ctx, method === 'reduce' ? undefined : i === 0 ? elementSeed : undefined),
+    );
 
     // Request-like methods: req.get('x'), await request.json(), c.req.query('id')
     if (recvT?.shape === 'request' && method && REQUEST_TAINTED_METHODS.has(method)) {
       const label = `${recvT.origin.label}.${method}()`;
-      const origin: TaintOrigin = recvT.origin.type === 'source' ? { ...recvT.origin, label } : { ...recvT.origin, label };
+      const origin: TaintOrigin =
+        recvT.origin.type === 'source' ? { ...recvT.origin, label } : { ...recvT.origin, label };
       return {
         origin,
         steps: trimSteps([...recvT.steps, this.step(call, ctx.fctx, 'source', `untrusted input: ${label}`)]),
@@ -996,7 +1174,20 @@ export class TaintEngine {
         if (!t || sanitizer.kinds === 'all') return undefined;
         const sanitized = new Set(t.sanitized);
         for (const k of sanitizer.kinds) sanitized.add(k);
-        return { ...t, shape: undefined, sanitized, steps: trimSteps([...t.steps, this.step(call, ctx.fctx, 'sanitizer', `sanitized by ${sanitizer.label} (${sanitizer.kinds.join(', ')})`)]) };
+        return {
+          ...t,
+          shape: undefined,
+          sanitized,
+          steps: trimSteps([
+            ...t.steps,
+            this.step(
+              call,
+              ctx.fctx,
+              'sanitizer',
+              `sanitized by ${sanitizer.label} (${sanitizer.kinds.join(', ')})`,
+            ),
+          ]),
+        };
       }
       if (isValidationCall(c)) {
         const t = anyArg();
@@ -1004,18 +1195,42 @@ export class TaintEngine {
           const sanitized = new Set(t.sanitized);
           for (const k of VALIDATION_SANITIZES) sanitized.add(k);
           const vlabel = `${c.chain.join('.')}()`;
-          return { ...t, shape: undefined, whole: false, sanitized, validated: vlabel, steps: trimSteps([...t.steps, this.step(call, ctx.fctx, 'validation', `validated by ${vlabel}`)]) };
+          return {
+            ...t,
+            shape: undefined,
+            whole: false,
+            sanitized,
+            validated: vlabel,
+            steps: trimSteps([...t.steps, this.step(call, ctx.fctx, 'validation', `validated by ${vlabel}`)]),
+          };
         }
       }
       this.checkSinks(call, c, argTs, env, ctx);
-      if (method && MASS_ASSIGNMENT_METHODS.has(method)) this.checkMassAssignment(call, argTs, env, ctx, `${c.chain.join('.')}()`);
-      if (c.chain.join('.') === 'Object.assign' || (c.module === 'lodash' && ['merge', 'assign', 'extend'].includes(c.path.join('.')))) {
+      if (method && MASS_ASSIGNMENT_METHODS.has(method))
+        this.checkMassAssignment(call, argTs, env, ctx, `${c.chain.join('.')}()`);
+      if (
+        c.chain.join('.') === 'Object.assign' ||
+        (c.module === 'lodash' && ['merge', 'assign', 'extend'].includes(c.path.join('.')))
+      ) {
         const target = call.arguments[0] && skipOuter(call.arguments[0]);
         if (target && !(ts.isObjectLiteralExpression(target) && target.properties.length === 0)) {
           this.checkMassAssignment(call, [undefined, ...argTs.slice(1)], env, ctx, `${c.chain.join('.')}()`);
         }
       }
-      if (method && (IDOR_METHODS.has(method) || ['findOne', 'findFirst', 'delete', 'destroy', 'update', 'deleteOne', 'findOneAndUpdate', 'findOneAndDelete'].includes(method))) {
+      if (
+        method &&
+        (IDOR_METHODS.has(method) ||
+          [
+            'findOne',
+            'findFirst',
+            'delete',
+            'destroy',
+            'update',
+            'deleteOne',
+            'findOneAndUpdate',
+            'findOneAndDelete',
+          ].includes(method))
+      ) {
         this.checkIdor(call, c, env, ctx);
       }
     }
@@ -1033,7 +1248,12 @@ export class TaintEngine {
     return undefined;
   }
 
-  private applySummaries(call: ts.CallExpression | ts.NewExpression, fn: ts.FunctionLikeDeclaration, argTs: Array<Taint | undefined>, ctx: RunCtx): Taint | undefined {
+  private applySummaries(
+    call: ts.CallExpression | ts.NewExpression,
+    fn: ts.FunctionLikeDeclaration,
+    argTs: Array<Taint | undefined>,
+    ctx: RunCtx,
+  ): Taint | undefined {
     let result: Taint | undefined;
     const fname = functionName(fn) ?? 'function';
     argTs.forEach((argT, i) => {
@@ -1043,11 +1263,20 @@ export class TaintEngine {
       for (const h of summary.hits) {
         const combined = this.combine(argT, callStep, h.taint);
         if (combined.sanitized.has(h.kind)) continue;
-        this.recordHit({ ...h, taint: combined, interprocedural: true, handler: ctx.handler ?? h.handler }, ctx);
+        this.recordHit(
+          { ...h, taint: combined, interprocedural: true, handler: ctx.handler ?? h.handler },
+          ctx,
+        );
       }
       if (summary.returns) {
         const combined = this.combine(argT, callStep, summary.returns);
-        result = union(result, this.withStep({ ...combined, shape: undefined }, this.step(call, ctx.fctx, 'return', `returned from ${fname}()`)));
+        result = union(
+          result,
+          this.withStep(
+            { ...combined, shape: undefined },
+            this.step(call, ctx.fctx, 'return', `returned from ${fname}()`),
+          ),
+        );
       }
     });
     const own = this.summarize(fn, -1, undefined);
@@ -1060,7 +1289,13 @@ export class TaintEngine {
     const innerLabel = inner.origin.label;
     const origin: TaintOrigin =
       outer.origin.type === 'source'
-        ? { ...outer.origin, label: outer.shape && innerLabel.includes('.') ? `${outer.origin.label}${innerLabel.slice(innerLabel.indexOf('.'))}` : outer.origin.label }
+        ? {
+            ...outer.origin,
+            label:
+              outer.shape && innerLabel.includes('.')
+                ? `${outer.origin.label}${innerLabel.slice(innerLabel.indexOf('.'))}`
+                : outer.origin.label,
+          }
         : { ...outer.origin };
     const sanitized = new Set([...outer.sanitized, ...inner.sanitized]);
     const t: Taint = {
@@ -1078,11 +1313,24 @@ export class TaintEngine {
   // Sinks
   // ---------------------------------------------------------------------------
 
-  private checkSinks(call: ts.CallExpression | ts.NewExpression, c: ResolvedCallee, argTs: Array<Taint | undefined>, env: Env, ctx: RunCtx): void {
+  private checkSinks(
+    call: ts.CallExpression | ts.NewExpression,
+    c: ResolvedCallee,
+    argTs: Array<Taint | undefined>,
+    env: Env,
+    ctx: RunCtx,
+  ): void {
     const args = call.arguments ?? ts.factory.createNodeArray<ts.Expression>();
     for (const spec of SINKS) {
       if (!spec.match(c, call, { frameworks: this.opts.frameworks })) continue;
-      const indexes = spec.args === 'all' ? args.map((_, i) => i) : spec.args === 'last' ? (args.length ? [args.length - 1] : []) : spec.args;
+      const indexes =
+        spec.args === 'all'
+          ? args.map((_, i) => i)
+          : spec.args === 'last'
+            ? args.length
+              ? [args.length - 1]
+              : []
+            : spec.args;
       for (const i of indexes) {
         const arg = args[i];
         if (!arg) continue;
@@ -1099,34 +1347,77 @@ export class TaintEngine {
           const t = target === arg ? argTs[i] : this.evalExpr(target, env, ctx);
           if (!t || t.shape || t.sanitized.has(spec.kind)) continue;
           if (this.isNonStringType(target)) continue;
-          this.recordHit({ rule: spec.rule, kind: spec.kind, node: call, file: ctx.fctx.file, sf: ctx.fctx.sf, taint: this.withSink(t, call, ctx, spec.label(c)), sinkLabel: spec.label(c), interprocedural: false }, ctx);
+          this.recordHit(
+            {
+              rule: spec.rule,
+              kind: spec.kind,
+              node: call,
+              file: ctx.fctx.file,
+              sf: ctx.fctx.sf,
+              taint: this.withSink(t, call, ctx, spec.label(c)),
+              sinkLabel: spec.label(c),
+              interprocedural: false,
+            },
+            ctx,
+          );
         }
       }
     }
   }
 
-  private checkNoSql(spec: SinkSpec, call: ts.CallExpression | ts.NewExpression, arg: ts.Expression, argT: Taint | undefined, c: ResolvedCallee, env: Env, ctx: RunCtx): void {
+  private checkNoSql(
+    spec: SinkSpec,
+    call: ts.CallExpression | ts.NewExpression,
+    arg: ts.Expression,
+    argT: Taint | undefined,
+    c: ResolvedCallee,
+    env: Env,
+    ctx: RunCtx,
+  ): void {
     const a = skipOuter(arg);
     const hit = (t: Taint, node: ts.Node, note?: string) => {
       if (t.shape || t.sanitized.has('nosql')) return;
-      const h: SinkHit = { rule: spec.rule, kind: 'nosql', node: call, file: ctx.fctx.file, sf: ctx.fctx.sf, taint: this.withSink(t, node, ctx, spec.label(c)), sinkLabel: spec.label(c), interprocedural: false };
+      const h: SinkHit = {
+        rule: spec.rule,
+        kind: 'nosql',
+        node: call,
+        file: ctx.fctx.file,
+        sf: ctx.fctx.sf,
+        taint: this.withSink(t, node, ctx, spec.label(c)),
+        sinkLabel: spec.label(c),
+        interprocedural: false,
+      };
       if (note) h.note = note;
       this.recordHit(h, ctx);
     };
     if (ts.isObjectLiteralExpression(a)) {
       for (const p of a.properties) {
-        const key = ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p) ? propName(p.name) : undefined;
-        const valueExpr = ts.isPropertyAssignment(p) ? p.initializer : ts.isShorthandPropertyAssignment(p) ? p.name : ts.isSpreadAssignment(p) ? p.expression : undefined;
+        const key =
+          ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p) ? propName(p.name) : undefined;
+        const valueExpr = ts.isPropertyAssignment(p)
+          ? p.initializer
+          : ts.isShorthandPropertyAssignment(p)
+            ? p.name
+            : ts.isSpreadAssignment(p)
+              ? p.expression
+              : undefined;
         if (!valueExpr) continue;
         const v = skipOuter(valueExpr);
-        const isStringBuild = ts.isTemplateExpression(v) || (ts.isBinaryExpression(v) && v.operatorToken.kind === ts.SyntaxKind.PlusToken);
+        const isStringBuild =
+          ts.isTemplateExpression(v) ||
+          (ts.isBinaryExpression(v) && v.operatorToken.kind === ts.SyntaxKind.PlusToken);
         // A built string cannot carry query operators — except in $where, where it is JavaScript.
         if (isStringBuild && key !== '$where') continue;
         if (ts.isObjectLiteralExpression(v)) {
           this.checkNoSql(spec, call, v, undefined, c, env, ctx);
           continue;
         }
-        const t = ts.isShorthandPropertyAssignment(p) ? (() => { const s = this.symbolOf(p); return s ? env.get(s) : undefined; })() : this.evalExpr(valueExpr, env, ctx);
+        const t = ts.isShorthandPropertyAssignment(p)
+          ? (() => {
+              const s = this.symbolOf(p);
+              return s ? env.get(s) : undefined;
+            })()
+          : this.evalExpr(valueExpr, env, ctx);
         if (!t) continue;
         if (key === '$where') hit(t, valueExpr, '$where executes JavaScript on the database server');
         else if (!this.isNonStringType(valueExpr)) hit(t, valueExpr);
@@ -1136,19 +1427,47 @@ export class TaintEngine {
     if (argT && argT.whole) hit(argT, arg, 'the entire request object is used as a query filter');
   }
 
-  private checkMassAssignment(call: ts.CallExpression | ts.NewExpression, argTs: Array<Taint | undefined>, env: Env, ctx: RunCtx, sinkLabel: string): void {
+  private checkMassAssignment(
+    call: ts.CallExpression | ts.NewExpression,
+    argTs: Array<Taint | undefined>,
+    env: Env,
+    ctx: RunCtx,
+    sinkLabel: string,
+  ): void {
     const chain = memberChain(call.expression) ?? [];
     const receiver = chain.slice(0, -1).join('.');
-    if (ts.isCallExpression(call) && chain.join('.') !== 'Object.assign' && !chain.includes('merge') && !chain.includes('assign') && !chain.includes('extend')) {
-      const plausibleModel = /^[A-Z]/.test(chain[0] ?? '') || /prisma|repo|repository|model|db|collection|table|knex|entity|manager|\(\)/i.test(receiver) || chain.length >= 3;
-      if (!plausibleModel || /^(arr|array|list|items|map|set|cache|params|form|state|this\.state)$/i.test(receiver)) return;
+    if (
+      ts.isCallExpression(call) &&
+      chain.join('.') !== 'Object.assign' &&
+      !chain.includes('merge') &&
+      !chain.includes('assign') &&
+      !chain.includes('extend')
+    ) {
+      const plausibleModel =
+        /^[A-Z]/.test(chain[0] ?? '') ||
+        /prisma|repo|repository|model|db|collection|table|knex|entity|manager|\(\)/i.test(receiver) ||
+        chain.length >= 3;
+      if (
+        !plausibleModel ||
+        /^(arr|array|list|items|map|set|cache|params|form|state|this\.state)$/i.test(receiver)
+      )
+        return;
     }
     const args = call.arguments ?? [];
     args.forEach((arg, i) => {
       const found = this.wholeBodyIn(arg, argTs[i], env, ctx);
       if (!found) return;
       this.recordHit(
-        { rule: TAINT_RULES.massAssignment, kind: 'mass-assignment', node: call, file: ctx.fctx.file, sf: ctx.fctx.sf, taint: this.withSink(found, call, ctx, sinkLabel), sinkLabel, interprocedural: false },
+        {
+          rule: TAINT_RULES.massAssignment,
+          kind: 'mass-assignment',
+          node: call,
+          file: ctx.fctx.file,
+          sf: ctx.fctx.sf,
+          taint: this.withSink(found, call, ctx, sinkLabel),
+          sinkLabel,
+          interprocedural: false,
+        },
         ctx,
       );
     });
@@ -1157,14 +1476,23 @@ export class TaintEngine {
   /** Finds an entire request body passed directly, spread, or as Prisma `data`. */
   private wholeBodyIn(arg: ts.Expression, argT: Taint | undefined, env: Env, ctx: RunCtx): Taint | undefined {
     const ok = (t: Taint | undefined) =>
-      t && t.whole && !t.shape && !t.sanitized.has('mass-assignment') && /body|Body|json\(\)|formData|server action|parseBody|valid/.test(t.origin.label) ? t : undefined;
+      t &&
+      t.whole &&
+      !t.shape &&
+      !t.sanitized.has('mass-assignment') &&
+      /body|Body|json\(\)|formData|server action|parseBody|valid/.test(t.origin.label)
+        ? t
+        : undefined;
     const a = skipOuter(arg);
     if (ts.isObjectLiteralExpression(a)) {
       for (const p of a.properties) {
         if (ts.isSpreadAssignment(p)) {
           const t = ok(this.evalExpr(p.expression, env, ctx));
           if (t) return t;
-        } else if (ts.isPropertyAssignment(p) && ['data', 'values', '$set', 'update'].includes(propName(p.name) ?? '')) {
+        } else if (
+          ts.isPropertyAssignment(p) &&
+          ['data', 'values', '$set', 'update'].includes(propName(p.name) ?? '')
+        ) {
           const t = this.wholeBodyIn(p.initializer, undefined, env, ctx);
           if (t) return t;
         } else if (ts.isShorthandPropertyAssignment(p) && p.name.text === 'data') {
@@ -1181,7 +1509,11 @@ export class TaintEngine {
   private checkIdor(call: ts.CallExpression, c: ResolvedCallee, env: Env, ctx: RunCtx): void {
     const method = c.chain[c.chain.length - 1]!;
     const receiver = c.chain.slice(0, -1).join('.');
-    if (!/^[A-Z]/.test(c.chain[0] ?? '') && !/prisma|repo|repository|model|db|service|collection|\(\)/i.test(receiver)) return;
+    if (
+      !/^[A-Z]/.test(c.chain[0] ?? '') &&
+      !/prisma|repo|repository|model|db|service|collection|\(\)/i.test(receiver)
+    )
+      return;
     const idExprs: ts.Expression[] = [];
     call.arguments.forEach((arg, i) => {
       const a = skipOuter(arg);
@@ -1198,7 +1530,19 @@ export class TaintEngine {
     for (const e of idExprs) {
       const t = this.evalExpr(e, env, ctx);
       if (!t || t.shape || !/params|@Param|context/.test(t.origin.label)) continue;
-      this.recordHit({ rule: PATTERN_RULES.idor, kind: 'idor', node: call, file: ctx.fctx.file, sf: ctx.fctx.sf, taint: this.withSink(t, call, ctx, `${c.chain.join('.')}()`), sinkLabel: `${c.chain.join('.')}()`, interprocedural: false }, ctx);
+      this.recordHit(
+        {
+          rule: PATTERN_RULES.idor,
+          kind: 'idor',
+          node: call,
+          file: ctx.fctx.file,
+          sf: ctx.fctx.sf,
+          taint: this.withSink(t, call, ctx, `${c.chain.join('.')}()`),
+          sinkLabel: `${c.chain.join('.')}()`,
+          interprocedural: false,
+        },
+        ctx,
+      );
     }
   }
 
@@ -1214,11 +1558,27 @@ export class TaintEngine {
       if (s.receiver && !s.receiver.test(receiver)) continue;
       if (s.prop === 'location' && chain.length !== 2) continue;
       if (t.sanitized.has(s.kind)) continue;
-      this.recordHit({ rule: s.rule, kind: s.kind, node: expr, file: ctx.fctx.file, sf: ctx.fctx.sf, taint: this.withSink(t, expr, ctx, s.label), sinkLabel: s.label, interprocedural: false }, ctx);
+      this.recordHit(
+        {
+          rule: s.rule,
+          kind: s.kind,
+          node: expr,
+          file: ctx.fctx.file,
+          sf: ctx.fctx.sf,
+          taint: this.withSink(t, expr, ctx, s.label),
+          sinkLabel: s.label,
+          interprocedural: false,
+        },
+        ctx,
+      );
     }
   }
 
-  private visitJsx(node: ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment, env: Env, ctx: RunCtx): void {
+  private visitJsx(
+    node: ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment,
+    env: Env,
+    ctx: RunCtx,
+  ): void {
     const visitAttrs = (opening: ts.JsxOpeningElement | ts.JsxSelfClosingElement) => {
       const tag = opening.tagName.getText(ctx.fctx.sf);
       for (const attr of opening.attributes.properties) {
@@ -1233,14 +1593,40 @@ export class TaintEngine {
           const html = objectProp(init.expression, '__html');
           const t = html ? this.evalExpr(html, env, ctx) : this.evalExpr(init.expression, env, ctx);
           if (t && !t.shape && !t.sanitized.has('xss-react')) {
-            this.recordHit({ rule: TAINT_RULES.reactXss, kind: 'xss-react', node: attr, file: ctx.fctx.file, sf: ctx.fctx.sf, taint: this.withSink(t, attr, ctx, 'dangerouslySetInnerHTML'), sinkLabel: 'dangerouslySetInnerHTML', interprocedural: false }, ctx);
+            this.recordHit(
+              {
+                rule: TAINT_RULES.reactXss,
+                kind: 'xss-react',
+                node: attr,
+                file: ctx.fctx.file,
+                sf: ctx.fctx.sf,
+                taint: this.withSink(t, attr, ctx, 'dangerouslySetInnerHTML'),
+                sinkLabel: 'dangerouslySetInnerHTML',
+                interprocedural: false,
+              },
+              ctx,
+            );
           }
           continue;
         }
         const t = this.evalExpr(init.expression, env, ctx);
-        const urlAttr = name === 'href' || (name === 'src' && /^(iframe|embed|object|script)$/.test(tag)) || name === 'action' || name === 'formAction';
+        const urlAttr =
+          name === 'href' ||
+          (name === 'src' && /^(iframe|embed|object|script)$/.test(tag)) ||
+          name === 'action' ||
+          name === 'formAction';
         if (urlAttr && t && !t.shape && !t.sanitized.has('xss-dom')) {
-          const h: SinkHit = { rule: TAINT_RULES.domXss, kind: 'xss-dom', node: attr, file: ctx.fctx.file, sf: ctx.fctx.sf, taint: this.withSink(t, attr, ctx, `<${tag} ${name}>`), sinkLabel: `<${tag} ${name}>`, interprocedural: false, note: 'a `javascript:` URL in this attribute executes script when activated' };
+          const h: SinkHit = {
+            rule: TAINT_RULES.domXss,
+            kind: 'xss-dom',
+            node: attr,
+            file: ctx.fctx.file,
+            sf: ctx.fctx.sf,
+            taint: this.withSink(t, attr, ctx, `<${tag} ${name}>`),
+            sinkLabel: `<${tag} ${name}>`,
+            interprocedural: false,
+            note: 'a `javascript:` URL in this attribute executes script when activated',
+          };
           this.recordHit(h, ctx);
         }
       }
@@ -1278,7 +1664,8 @@ export class TaintEngine {
   private isNonStringType(expr: ts.Expression): boolean {
     try {
       const type = this.checker.getTypeAtLocation(expr);
-      const safe = ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.EnumLike;
+      const safe =
+        ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.EnumLike;
       if (type.isUnion()) return type.types.every((t) => (t.flags & safe) !== 0);
       return (type.flags & safe) !== 0;
     } catch {
@@ -1294,12 +1681,34 @@ interface Guard {
   description: string;
 }
 
-const ALL_KINDS: SinkKind[] = ['sql', 'nosql', 'command', 'code', 'template', 'path', 'ssrf', 'redirect', 'xss-server', 'xss-dom', 'xss-react', 'regex', 'mass-assignment', 'idor'];
+const ALL_KINDS: SinkKind[] = [
+  'sql',
+  'nosql',
+  'command',
+  'code',
+  'template',
+  'path',
+  'ssrf',
+  'redirect',
+  'xss-server',
+  'xss-dom',
+  'xss-react',
+  'regex',
+  'mass-assignment',
+  'idor',
+];
 
 function blockTerminates(st: ts.Statement): boolean {
-  if (ts.isReturnStatement(st) || ts.isThrowStatement(st) || ts.isContinueStatement(st) || ts.isBreakStatement(st)) return true;
+  if (
+    ts.isReturnStatement(st) ||
+    ts.isThrowStatement(st) ||
+    ts.isContinueStatement(st) ||
+    ts.isBreakStatement(st)
+  )
+    return true;
   if (ts.isBlock(st)) return st.statements.some((s) => blockTerminates(s));
-  if (ts.isIfStatement(st)) return !!st.elseStatement && blockTerminates(st.thenStatement) && blockTerminates(st.elseStatement);
+  if (ts.isIfStatement(st))
+    return !!st.elseStatement && blockTerminates(st.thenStatement) && blockTerminates(st.elseStatement);
   if (ts.isExpressionStatement(st)) {
     const chain = ts.isCallExpression(st.expression) ? memberChain(st.expression.expression) : undefined;
     return chain?.join('.') === 'process.exit';
@@ -1309,7 +1718,8 @@ function blockTerminates(st: ts.Statement): boolean {
 
 function rootIdentifier(e: ts.Expression): ts.Identifier | undefined {
   let cur: ts.Expression = e;
-  while (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur)) cur = skipOuter(cur.expression);
+  while (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur))
+    cur = skipOuter(cur.expression);
   return ts.isIdentifier(cur) ? cur : undefined;
 }
 
@@ -1322,7 +1732,8 @@ export function functionName(fn: ts.FunctionLikeDeclaration): string | undefined
 }
 
 function isExported(fn: ts.FunctionLikeDeclaration): boolean {
-  const hasExport = (n: ts.Node) => ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+  const hasExport = (n: ts.Node) =>
+    ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
   if (hasExport(fn)) return true;
   const p = fn.parent;
   if (p && ts.isVariableDeclaration(p)) return hasExport(p.parent.parent);
@@ -1331,16 +1742,27 @@ function isExported(fn: ts.FunctionLikeDeclaration): boolean {
 }
 
 function isDefaultExport(fn: ts.FunctionLikeDeclaration): boolean {
-  if (ts.canHaveModifiers(fn) && (ts.getModifiers(fn) ?? []).some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)) return true;
+  if (
+    ts.canHaveModifiers(fn) &&
+    (ts.getModifiers(fn) ?? []).some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)
+  )
+    return true;
   if (fn.parent && ts.isExportAssignment(fn.parent)) return true;
   const name = functionName(fn);
   if (!name) return false;
   const sf = fn.getSourceFile();
-  return sf.statements.some((s) => ts.isExportAssignment(s) && ts.isIdentifier(s.expression) && s.expression.text === name);
+  return sf.statements.some(
+    (s) => ts.isExportAssignment(s) && ts.isIdentifier(s.expression) && s.expression.text === name,
+  );
 }
 
 function functionHasDirective(fn: ts.FunctionLikeDeclaration, directive: string): boolean {
   if (!fn.body || !ts.isBlock(fn.body)) return false;
   const first = fn.body.statements[0];
-  return !!first && ts.isExpressionStatement(first) && ts.isStringLiteral(first.expression) && first.expression.text === directive;
+  return (
+    !!first &&
+    ts.isExpressionStatement(first) &&
+    ts.isStringLiteral(first.expression) &&
+    first.expression.text === directive
+  );
 }

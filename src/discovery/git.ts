@@ -10,10 +10,14 @@ import { toPosix } from './files.js';
  * the ones relevant to the read-only commands used here.
  */
 const SAFE_GIT_ARGS = [
-  '-c', 'core.fsmonitor=false',
-  '-c', `core.hooksPath=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`,
-  '-c', 'core.untrackedCache=false',
-  '-c', 'diff.external=',
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  `core.hooksPath=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`,
+  '-c',
+  'core.untrackedCache=false',
+  '-c',
+  'diff.external=',
   '--no-pager',
 ];
 
@@ -39,7 +43,8 @@ export function changedFiles(root: string, base = 'HEAD'): Set<string> {
   } catch {
     throw new UsageError('--changed requires a git repository (git rev-parse failed).');
   }
-  if (!/^[\w./~^@{}-]+$/.test(base) || base.startsWith('-')) throw new UsageError(`Invalid git base reference: ${base}`);
+  if (!/^[\w./~^@{}-]+$/.test(base) || base.startsWith('-'))
+    throw new UsageError(`Invalid git base reference: ${base}`);
   const out = new Set<string>();
   const add = (list: string) => {
     for (const rel of list.split('\0')) {
@@ -50,7 +55,18 @@ export function changedFiles(root: string, base = 'HEAD'): Set<string> {
     }
   };
   try {
-    add(git(root, ['diff', '--name-only', '-z', '--no-ext-diff', '--no-textconv', '--diff-filter=ACMRT', base, '--']));
+    add(
+      git(root, [
+        'diff',
+        '--name-only',
+        '-z',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--diff-filter=ACMRT',
+        base,
+        '--',
+      ]),
+    );
   } catch {
     // A repository without commits has no HEAD; every tracked file counts as changed.
     add(git(root, ['ls-files', '-z']));

@@ -5,7 +5,10 @@
 import { mapLimit } from '../../core/pool.js';
 import type { Severity } from '../../core/types.js';
 
-export type FetchFn = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+export type FetchFn = (
+  url: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 export interface OsvVulnerability {
   id: string;
@@ -23,7 +26,10 @@ interface OsvVulnRaw {
   aliases?: string[];
   database_specific?: { severity?: string };
   severity?: Array<{ type: string; score: string }>;
-  affected?: Array<{ package?: { name?: string; ecosystem?: string }; ranges?: Array<{ events?: Array<{ fixed?: string }> }> }>;
+  affected?: Array<{
+    package?: { name?: string; ecosystem?: string };
+    ranges?: Array<{ events?: Array<{ fixed?: string }> }>;
+  }>;
   references?: Array<{ url: string }>;
 }
 
@@ -35,15 +41,22 @@ export class OsvClient {
   constructor(private readonly fetchFn: FetchFn) {}
 
   /** Returns vulnerability IDs per `name@version`. */
-  async queryBatch(pkgs: Array<{ name: string; version: string }>, signal?: AbortSignal): Promise<Map<string, string[]>> {
+  async queryBatch(
+    pkgs: Array<{ name: string; version: string }>,
+    signal?: AbortSignal,
+  ): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>();
     for (let i = 0; i < pkgs.length; i += BATCH) {
       const chunk = pkgs.slice(i, i + BATCH);
       const res = await this.fetchFn(`${API}/querybatch`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ queries: chunk.map((p) => ({ package: { name: p.name, ecosystem: 'npm' }, version: p.version })) }),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
+        body: JSON.stringify({
+          queries: chunk.map((p) => ({ package: { name: p.name, ecosystem: 'npm' }, version: p.version })),
+        }),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
+          : AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`OSV querybatch returned HTTP ${res.status}`);
       const body = (await res.json()) as { results?: Array<{ vulns?: Array<{ id: string }> }> };
@@ -55,14 +68,20 @@ export class OsvClient {
     return out;
   }
 
-  async getVulns(ids: string[], packageName: (id: string) => string | undefined, signal?: AbortSignal): Promise<Map<string, OsvVulnerability>> {
+  async getVulns(
+    ids: string[],
+    packageName: (id: string) => string | undefined,
+    signal?: AbortSignal,
+  ): Promise<Map<string, OsvVulnerability>> {
     const out = new Map<string, OsvVulnerability>();
     await mapLimit(
       ids,
       6,
       async (id) => {
         const res = await this.fetchFn(`${API}/vulns/${encodeURIComponent(id)}`, {
-          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
+          signal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
+            : AbortSignal.timeout(TIMEOUT_MS),
         });
         if (!res.ok) throw new Error(`OSV vulns/${id} returned HTTP ${res.status}`);
         const raw = (await res.json()) as OsvVulnRaw;
@@ -99,6 +118,7 @@ function severityOf(raw: OsvVulnRaw): Severity {
   // Fall back to a CVSS base score if present ("CVSS:3.1/AV:N/..." vectors carry no score, so use a rough mapping).
   const cvss = raw.severity?.find((s) => s.type.startsWith('CVSS'))?.score ?? '';
   const num = Number(cvss);
-  if (!Number.isNaN(num) && num > 0) return num >= 9 ? 'critical' : num >= 7 ? 'high' : num >= 4 ? 'medium' : 'low';
+  if (!Number.isNaN(num) && num > 0)
+    return num >= 9 ? 'critical' : num >= 7 ? 'high' : num >= 4 ? 'medium' : 'low';
   return 'medium';
 }

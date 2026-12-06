@@ -36,12 +36,50 @@ const UNSUPPORTED_CODE: Record<string, string> = {
 };
 
 const BINARY_EXT = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.bmp', '.tiff', '.avif',
-  '.woff', '.woff2', '.ttf', '.otf', '.eot',
-  '.mp3', '.mp4', '.mov', '.avi', '.webm', '.wav', '.ogg',
-  '.zip', '.gz', '.tgz', '.bz2', '.xz', '.7z', '.rar', '.tar',
-  '.pdf', '.exe', '.dll', '.so', '.dylib', '.wasm', '.node', '.class', '.jar',
-  '.sqlite', '.db', '.lockb', '.psd', '.sketch', '.fig',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.ico',
+  '.bmp',
+  '.tiff',
+  '.avif',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.otf',
+  '.eot',
+  '.mp3',
+  '.mp4',
+  '.mov',
+  '.avi',
+  '.webm',
+  '.wav',
+  '.ogg',
+  '.zip',
+  '.gz',
+  '.tgz',
+  '.bz2',
+  '.xz',
+  '.7z',
+  '.rar',
+  '.tar',
+  '.pdf',
+  '.exe',
+  '.dll',
+  '.so',
+  '.dylib',
+  '.wasm',
+  '.node',
+  '.class',
+  '.jar',
+  '.sqlite',
+  '.db',
+  '.lockb',
+  '.psd',
+  '.sketch',
+  '.fig',
 ]);
 
 export interface Classification {
@@ -54,17 +92,25 @@ export function classifyFile(relPath: string): Classification {
   const lower = base.toLowerCase();
   const ext = path.posix.extname(lower);
 
-  if (lower === 'dockerfile' || lower.startsWith('dockerfile.') || lower.endsWith('.dockerfile')) {
+  // `Dockerfile`, `Dockerfile.prod`, `api.dockerfile` — but not source files such as `dockerfile.ts`.
+  const codeOrDoc = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|md|ya?ml|txt|sh|py|go|rs)$/.test(lower);
+  if (
+    lower === 'dockerfile' ||
+    (!codeOrDoc && (lower.startsWith('dockerfile.') || lower.endsWith('.dockerfile')))
+  ) {
     return { kind: 'dockerfile' };
   }
   if (/^(docker-)?compose(\.[\w-]+)?\.ya?ml$/.test(lower)) return { kind: 'compose' };
   if (/(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/.test(relPath)) return { kind: 'github-workflow' };
   if (lower === '.env' || lower.startsWith('.env.') || lower.endsWith('.env')) return { kind: 'env' };
   if (lower === 'package.json') return { kind: 'package-manifest' };
-  if (['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock'].includes(lower)) {
+  if (
+    ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock'].includes(lower)
+  ) {
     return { kind: 'lockfile' };
   }
-  if (lower.endsWith('.d.ts') || lower.endsWith('.d.mts') || lower.endsWith('.d.cts')) return { kind: 'text' };
+  if (lower.endsWith('.d.ts') || lower.endsWith('.d.mts') || lower.endsWith('.d.cts'))
+    return { kind: 'text' };
   if (TS_EXT.has(ext)) return { kind: 'typescript' };
   if (JS_EXT.has(ext)) return { kind: 'javascript' };
   if (BINARY_EXT.has(ext)) return { kind: 'binary' };

@@ -13,7 +13,9 @@ export async function configCommand(
     allowConfigExec: !!opts.allowConfigExec,
   });
   io.stdout.write(`# Project root: ${root}\n`);
-  io.stdout.write(`# Config file:  ${loaded.source ? path.relative(root, loaded.source) : '(none — using defaults)'}\n`);
+  io.stdout.write(
+    `# Config file:  ${loaded.source ? path.relative(root, loaded.source) : '(none — using defaults)'}\n`,
+  );
   io.stdout.write(`# Status:       valid\n`);
   io.stdout.write(`${JSON.stringify(loaded.config, null, 2)}\n`);
   return EXIT_CODES.ok;

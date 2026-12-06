@@ -30,7 +30,8 @@ export function makeProject(spec: ProjectSpec): string {
       JSON.stringify({ name: 'fixture', version: '1.0.0', dependencies: spec.dependencies ?? {} }, null, 2),
     );
   }
-  if (spec.config !== undefined) writeFileSync(path.join(dir, 'gmtest.config.json'), JSON.stringify(spec.config));
+  if (spec.config !== undefined)
+    writeFileSync(path.join(dir, 'gmtest.config.json'), JSON.stringify(spec.config));
   for (const [rel, content] of Object.entries(spec.files)) {
     const abs = path.join(dir, rel);
     mkdirSync(path.dirname(abs), { recursive: true });

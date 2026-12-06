@@ -82,12 +82,24 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     validate: (v) => !/EXAMPLEKEY$/.test(v),
   },
   {
-    rule: rule('secrets/github-token', 'GitHub token', 'A GitHub personal access, OAuth, app or refresh token was found.', 'high', 'high'),
+    rule: rule(
+      'secrets/github-token',
+      'GitHub token',
+      'A GitHub personal access, OAuth, app or refresh token was found.',
+      'high',
+      'high',
+    ),
     regex: /\b((?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60,})\b/g,
     group: 1,
   },
   {
-    rule: rule('secrets/gitlab-token', 'GitLab token', 'A GitLab personal/project access token was found.', 'high', 'high'),
+    rule: rule(
+      'secrets/gitlab-token',
+      'GitLab token',
+      'A GitLab personal/project access token was found.',
+      'high',
+      'high',
+    ),
     regex: /\b(glpat-[A-Za-z0-9_-]{20,})\b/g,
     group: 1,
   },
@@ -97,12 +109,24 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     group: 1,
   },
   {
-    rule: rule('secrets/slack-webhook', 'Slack incoming webhook URL', 'A Slack webhook URL allows anyone to post into the channel.', 'medium', 'high'),
+    rule: rule(
+      'secrets/slack-webhook',
+      'Slack incoming webhook URL',
+      'A Slack webhook URL allows anyone to post into the channel.',
+      'medium',
+      'high',
+    ),
     regex: /(https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]{20,})/g,
     group: 1,
   },
   {
-    rule: rule('secrets/stripe-secret-key', 'Stripe live secret key', 'A live Stripe secret or restricted key was found; it can move money.', 'critical', 'high'),
+    rule: rule(
+      'secrets/stripe-secret-key',
+      'Stripe live secret key',
+      'A live Stripe secret or restricted key was found; it can move money.',
+      'critical',
+      'high',
+    ),
     regex: /\b((?:sk|rk)_live_[0-9a-zA-Z]{20,})\b/g,
     group: 1,
   },
@@ -122,12 +146,24 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     group: 1,
   },
   {
-    rule: rule('secrets/npm-token', 'npm access token', 'An npm access token allows publishing packages as its owner.', 'critical', 'high'),
+    rule: rule(
+      'secrets/npm-token',
+      'npm access token',
+      'An npm access token allows publishing packages as its owner.',
+      'critical',
+      'high',
+    ),
     regex: /\b(npm_[A-Za-z0-9]{36})\b/g,
     group: 1,
   },
   {
-    rule: rule('secrets/sendgrid-api-key', 'SendGrid API key', 'A SendGrid API key was found.', 'high', 'high'),
+    rule: rule(
+      'secrets/sendgrid-api-key',
+      'SendGrid API key',
+      'A SendGrid API key was found.',
+      'high',
+      'high',
+    ),
     regex: /\b(SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})\b/g,
     group: 1,
   },
@@ -137,7 +173,13 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     group: 1,
   },
   {
-    rule: rule('secrets/anthropic-api-key', 'Anthropic API key', 'An Anthropic API key was found.', 'high', 'high'),
+    rule: rule(
+      'secrets/anthropic-api-key',
+      'Anthropic API key',
+      'An Anthropic API key was found.',
+      'high',
+      'high',
+    ),
     regex: /\b(sk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_-]{80,})/g,
     group: 1,
   },
@@ -149,7 +191,8 @@ export const SECRET_PATTERNS: SecretPattern[] = [
       'high',
       'medium',
     ),
-    regex: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?|mssql):\/\/[^:\s/"'@]+:([^@\s"'/]{4,})@/g,
+    regex:
+      /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?|mssql):\/\/[^:\s/"'@]+:([^@\s"'/]{4,})@/g,
     group: 1,
   },
   {

@@ -2,7 +2,10 @@ import { EXIT_CODES } from '../../core/errors.js';
 import { ENGINE_REVISION, PACKAGE_ROOT, VERSION } from '../../version.js';
 import type { LauncherInfo } from '../main.js';
 
-export async function versionCommand(opts: { json?: boolean }, io: { stdout: NodeJS.WriteStream; launcher?: LauncherInfo }): Promise<number> {
+export async function versionCommand(
+  opts: { json?: boolean },
+  io: { stdout: NodeJS.WriteStream; launcher?: LauncherInfo },
+): Promise<number> {
   const info = {
     version: VERSION,
     engine: ENGINE_REVISION,

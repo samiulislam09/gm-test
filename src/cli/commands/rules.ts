@@ -2,11 +2,16 @@ import { allRules } from '../../analyzers/index.js';
 import { EXIT_CODES, UsageError } from '../../core/errors.js';
 import { sanitizeForTerminal } from '../../reporting/sanitize.js';
 
-export async function rulesCommand(ruleId: string | undefined, opts: { json?: boolean }, io: { stdout: NodeJS.WriteStream }): Promise<number> {
+export async function rulesCommand(
+  ruleId: string | undefined,
+  opts: { json?: boolean },
+  io: { stdout: NodeJS.WriteStream },
+): Promise<number> {
   const rules = allRules();
   if (ruleId) {
     const rule = rules.find((r) => r.id === ruleId);
-    if (!rule) throw new UsageError(`Unknown rule "${sanitizeForTerminal(ruleId)}". Run \`gm rules\` to list rules.`);
+    if (!rule)
+      throw new UsageError(`Unknown rule "${sanitizeForTerminal(ruleId)}". Run \`gm rules\` to list rules.`);
     if (opts.json) {
       io.stdout.write(`${JSON.stringify(rule, null, 2)}\n`);
       return EXIT_CODES.ok;

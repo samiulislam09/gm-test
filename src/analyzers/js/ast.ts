@@ -82,7 +82,8 @@ export function collectImports(sf: ts.SourceFile): ImportMap {
         } else if (ts.isObjectBindingPattern(node.name)) {
           for (const el of node.name.elements) {
             if (!ts.isIdentifier(el.name)) continue;
-            const prop = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text;
+            const prop =
+              el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text;
             map.set(el.name.text, { module, imported: member ? `${member}.${prop}` : prop });
           }
         }
@@ -150,7 +151,8 @@ export function resolveCallee(expr: ts.Expression, imports: ImportMap): Resolved
     const { module, prefix } = normalizeModule(binding.module);
     // A default import of a CommonJS module (every Node builtin, most npm packages) is the
     // module object itself, so `import vm from 'vm'; vm.runInNewContext()` resolves like a namespace.
-    const importedPath = binding.imported === '*' || binding.imported === 'default' ? [] : binding.imported.split('.');
+    const importedPath =
+      binding.imported === '*' || binding.imported === 'default' ? [] : binding.imported.split('.');
     return { module, path: [...prefix, ...importedPath, ...rest], chain };
   }
   return { path: chain, chain };

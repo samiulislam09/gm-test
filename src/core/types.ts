@@ -35,7 +35,8 @@ export interface SourceLocation {
   endColumn?: number;
 }
 
-export type TraceStepKind = 'source' | 'propagation' | 'sanitizer' | 'validation' | 'call' | 'return' | 'sink';
+export type TraceStepKind =
+  'source' | 'propagation' | 'sanitizer' | 'validation' | 'call' | 'return' | 'sink';
 
 /** One hop of a source-to-sink trace. Only ever produced from real analysis results. */
 export interface TraceStep extends SourceLocation {

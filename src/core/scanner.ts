@@ -52,7 +52,13 @@ export interface ScanMeta {
   node: string;
   platform: string;
   cache: { enabled: boolean; hits: number; misses: number };
-  analyzers: Array<{ id: string; title: string; status: 'ran' | 'skipped' | 'failed'; reason?: string; durationMs?: number }>;
+  analyzers: Array<{
+    id: string;
+    title: string;
+    status: 'ran' | 'skipped' | 'failed';
+    reason?: string;
+    durationMs?: number;
+  }>;
 }
 
 export interface ScanResult {
@@ -72,12 +78,17 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   const root = findProjectRoot(opts.cwd);
   logger.verbose(`project root: ${root}`);
 
-  const loaded = await loadConfig(root, { ...(opts.configPath ? { configPath: opts.configPath } : {}), allowConfigExec: !!opts.allowConfigExec });
+  const loaded = await loadConfig(root, {
+    ...(opts.configPath ? { configPath: opts.configPath } : {}),
+    allowConfigExec: !!opts.allowConfigExec,
+  });
   const config = opts.overrideConfig ? opts.overrideConfig(loaded.config) : loaded.config;
   if (loaded.source) logger.verbose(`config: ${loaded.source}`);
 
   const project = detectProject(root);
-  logger.verbose(`frameworks: ${project.frameworks.join(', ') || 'none detected'}; package manager: ${project.packageManager}`);
+  logger.verbose(
+    `frameworks: ${project.frameworks.join(', ') || 'none detected'}; package manager: ${project.packageManager}`,
+  );
 
   const onlyPaths = opts.changed ? changedFiles(root, opts.changedBase) : undefined;
   if (onlyPaths) logger.verbose(`--changed: ${onlyPaths.size} changed file(s)`);
@@ -88,7 +99,14 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   const inScope = coverage.inScope();
   logger.verbose(`discovered ${discovery.files.length} files (${inScope.length} in scope)`);
 
-  const configHash = sha256(JSON.stringify({ scan: config.scan, analysis: config.analysis, rules: config.rules, frameworks: project.frameworks }));
+  const configHash = sha256(
+    JSON.stringify({
+      scan: config.scan,
+      analysis: config.analysis,
+      rules: config.rules,
+      frameworks: project.frameworks,
+    }),
+  );
   const cacheDir = path.join(root, '.gmtest');
   let cache: FileCache = new NoopCache();
   if (opts.useCache !== false) {
@@ -103,7 +121,8 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   const isRuleEnabled = (ruleId: string) =>
     !disabled.some((d) => d === ruleId || (d.endsWith('/*') && ruleId.startsWith(d.slice(0, -1))));
 
-  const concurrency = config.analysis.concurrency ?? Math.max(2, Math.min(8, os.availableParallelism?.() ?? os.cpus().length));
+  const concurrency =
+    config.analysis.concurrency ?? Math.max(2, Math.min(8, os.availableParallelism?.() ?? os.cpus().length));
   const analyzers = opts.analyzers ?? defaultAnalyzers();
   const metaAnalyzers: ScanMeta['analyzers'] = [];
   const rawFindings: Finding[] = [];
@@ -118,16 +137,37 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     }
     const t0 = Date.now();
     try {
-      const found = await analyzer.run({ project, config, files: inScope, coverage, logger, signal, cache, isRuleEnabled, concurrency });
+      const found = await analyzer.run({
+        project,
+        config,
+        files: inScope,
+        coverage,
+        logger,
+        signal,
+        cache,
+        isRuleEnabled,
+        concurrency,
+      });
       rawFindings.push(...found);
-      metaAnalyzers.push({ id: analyzer.id, title: analyzer.title, status: 'ran', durationMs: Date.now() - t0 });
+      metaAnalyzers.push({
+        id: analyzer.id,
+        title: analyzer.title,
+        status: 'ran',
+        durationMs: Date.now() - t0,
+      });
     } catch (err) {
       if (err instanceof CancelledError) throw err;
       const message = errorMessage(err);
       logger.warn(`analyzer ${analyzer.id} failed: ${message}`);
       coverage.failure({ analyzer: analyzer.id, message });
       for (const r of analyzer.rules) coverage.ruleSkipped(r.id, analyzer.id, `analyzer failed: ${message}`);
-      metaAnalyzers.push({ id: analyzer.id, title: analyzer.title, status: 'failed', reason: message, durationMs: Date.now() - t0 });
+      metaAnalyzers.push({
+        id: analyzer.id,
+        title: analyzer.title,
+        status: 'failed',
+        reason: message,
+        durationMs: Date.now() - t0,
+      });
     }
   }
 
@@ -165,7 +205,15 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   };
   if (loaded.source) meta.configFile = path.relative(root, loaded.source) || loaded.source;
 
-  return { meta, project, config, findings: kept, suppressed, coverage: coverage.build(), warnings: discovery.warnings };
+  return {
+    meta,
+    project,
+    config,
+    findings: kept,
+    suppressed,
+    coverage: coverage.build(),
+    warnings: discovery.warnings,
+  };
 }
 
 const INLINE_IGNORE = /gmtest-ignore(-next-line|-line)?(?:\s+([\w/*.,-]+))?/;
@@ -176,7 +224,11 @@ const INLINE_IGNORE = /gmtest-ignore(-next-line|-line)?(?:\s+([\w/*.,-]+))?/;
  *  - inline comments: `// gmtest-ignore-next-line js/sql-injection -- reason`.
  * Suppressed findings are kept in the report for auditability.
  */
-function applySuppressions(findings: Finding[], config: GmConfig, root: string): { kept: Finding[]; suppressed: SuppressedFinding[] } {
+function applySuppressions(
+  findings: Finding[],
+  config: GmConfig,
+  root: string,
+): { kept: Finding[]; suppressed: SuppressedFinding[] } {
   const kept: Finding[] = [];
   const suppressed: SuppressedFinding[] = [];
   const lineCache = new Map<string, string[] | null>();
@@ -190,7 +242,10 @@ function applySuppressions(findings: Finding[], config: GmConfig, root: string):
     }
     return lineCache.get(file);
   };
-  const ignoreMatchers = config.ignore.map((e) => ({ ...e, pathMatch: e.path ? picomatch(e.path, { dot: true }) : undefined }));
+  const ignoreMatchers = config.ignore.map((e) => ({
+    ...e,
+    pathMatch: e.path ? picomatch(e.path, { dot: true }) : undefined,
+  }));
 
   for (const f of findings) {
     const entry = ignoreMatchers.find(
@@ -211,7 +266,12 @@ function applySuppressions(findings: Finding[], config: GmConfig, root: string):
       const m = INLINE_IGNORE.exec(text);
       if (!m) return false;
       if (nextLine !== (m[1] === '-next-line')) return false;
-      return !m[2] || m[2].split(',').some((r) => r === f.ruleId || (r.endsWith('*') && f.ruleId.startsWith(r.slice(0, -1))));
+      return (
+        !m[2] ||
+        m[2]
+          .split(',')
+          .some((r) => r === f.ruleId || (r.endsWith('*') && f.ruleId.startsWith(r.slice(0, -1))))
+      );
     };
     if (check(same, false) || check(prev, true)) {
       suppressed.push({ finding: f, reason: 'inline gmtest-ignore comment' });

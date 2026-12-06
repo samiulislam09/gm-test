@@ -133,7 +133,8 @@ function readPathAliases(root: string): Pick<ts.CompilerOptions, 'baseUrl' | 'pa
       continue;
     }
     const parsed = ts.parseConfigFileTextToJson(file, text);
-    const co = (parsed.config as { compilerOptions?: { baseUrl?: unknown; paths?: unknown } } | undefined)?.compilerOptions;
+    const co = (parsed.config as { compilerOptions?: { baseUrl?: unknown; paths?: unknown } } | undefined)
+      ?.compilerOptions;
     if (!co) return {};
     const out: Pick<ts.CompilerOptions, 'baseUrl' | 'paths'> = {};
     if (typeof co.baseUrl === 'string') {

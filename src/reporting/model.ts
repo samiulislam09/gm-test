@@ -41,9 +41,11 @@ export function buildReportModel(result: ScanResult, opts: ReportOptions): Repor
     const s = result.coverage.summary;
     const broken = s.filesParseFailed + s.filesAnalysisFailed + s.filesTimedOut;
     if (broken > 0) reasons.push(`${broken} file(s) failed analysis or timed out (--strict)`);
-    if (s.filesPartiallyAnalyzed > 0) reasons.push(`${s.filesPartiallyAnalyzed} file(s) only partially analyzed (--strict)`);
+    if (s.filesPartiallyAnalyzed > 0)
+      reasons.push(`${s.filesPartiallyAnalyzed} file(s) only partially analyzed (--strict)`);
     const failedAnalyzers = result.meta.analyzers.filter((a) => a.status === 'failed');
-    if (failedAnalyzers.length) reasons.push(`analyzer failure: ${failedAnalyzers.map((a) => a.id).join(', ')} (--strict)`);
+    if (failedAnalyzers.length)
+      reasons.push(`analyzer failure: ${failedAnalyzers.map((a) => a.id).join(', ')} (--strict)`);
   }
   return {
     result,

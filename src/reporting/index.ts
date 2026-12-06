@@ -11,7 +11,12 @@ import { renderTerminal, type TerminalOptions } from './terminal.js';
 
 export { buildReportModel, type ReportModel, type ReportOptions } from './model.js';
 
-export const REPORT_EXTENSIONS: Record<ReportFormat, string> = { terminal: 'txt', json: 'json', html: 'html', sarif: 'sarif' };
+export const REPORT_EXTENSIONS: Record<ReportFormat, string> = {
+  terminal: 'txt',
+  json: 'json',
+  html: 'html',
+  sarif: 'sarif',
+};
 
 export function render(model: ReportModel, format: ReportFormat, terminal: TerminalOptions): string {
   switch (format) {
@@ -43,7 +48,9 @@ export interface OutputTarget {
 export function resolveOutputPath(t: OutputTarget): string {
   const base = path.resolve(t.root, t.output);
   if (t.source === 'config' && !isInside(t.root, base)) {
-    throw new UsageError(`report.output in the config file must stay inside the project root (got ${t.output}).`);
+    throw new UsageError(
+      `report.output in the config file must stay inside the project root (got ${t.output}).`,
+    );
   }
   const isDir = (existsSync(base) && statSync(base).isDirectory()) || path.extname(base) === '';
   const file = isDir ? path.join(base, `gmtest-report.${REPORT_EXTENSIONS[t.format]}`) : base;

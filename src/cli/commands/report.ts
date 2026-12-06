@@ -20,15 +20,23 @@ export interface ReportOptions {
   verbose?: boolean;
 }
 
-export async function reportCommand(opts: ReportOptions, io: { cwd: string; stdout: NodeJS.WriteStream }): Promise<number> {
-  const file = opts.input ? path.resolve(io.cwd, opts.input) : path.join(findProjectRoot(io.cwd), LAST_SCAN_FILE);
+export async function reportCommand(
+  opts: ReportOptions,
+  io: { cwd: string; stdout: NodeJS.WriteStream },
+): Promise<number> {
+  const file = opts.input
+    ? path.resolve(io.cwd, opts.input)
+    : path.join(findProjectRoot(io.cwd), LAST_SCAN_FILE);
   if (!existsSync(file)) {
-    throw new UsageError(`No saved scan found at ${file}. Run \`gm test\` first (the scan is saved unless --no-cache is used).`);
+    throw new UsageError(
+      `No saved scan found at ${file}. Run \`gm test\` first (the scan is saved unless --no-cache is used).`,
+    );
   }
   let result: ScanResult;
   try {
     result = JSON.parse(readFileSync(file, 'utf8')) as ScanResult;
-    if (result?.meta?.tool !== 'gmtest' || !Array.isArray(result.findings)) throw new Error('not a gmtest scan');
+    if (result?.meta?.tool !== 'gmtest' || !Array.isArray(result.findings))
+      throw new Error('not a gmtest scan');
   } catch (err) {
     throw new UsageError(`${file} is not a valid saved gmtest scan: ${(err as Error).message}`);
   }

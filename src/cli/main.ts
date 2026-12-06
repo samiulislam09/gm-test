@@ -44,18 +44,29 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
     .configureOutput({ writeOut: (s) => stdout.write(s), writeErr: (s) => stderr.write(s) })
     .exitOverride();
 
-  const severity = (flag: string, desc: string) => new Option(flag, desc).choices(SEVERITIES as unknown as string[]);
+  const severity = (flag: string, desc: string) =>
+    new Option(flag, desc).choices(SEVERITIES as unknown as string[]);
 
   program
     .command('test')
     .description('scan the current project and report security findings')
     .argument('[path]', 'directory inside the project to scan (defaults to the current directory)')
     .option('--full', 'ignore the cache and analyze everything from scratch')
-    .option('--changed [base]', 'only analyze files changed relative to a git ref (default: HEAD) plus untracked files')
+    .option(
+      '--changed [base]',
+      'only analyze files changed relative to a git ref (default: HEAD) plus untracked files',
+    )
     .option('--strict', 'fail on any finding (low and above) and on analysis failures/timeouts')
     .addOption(severity('--severity <level>', 'hide findings below this severity'))
-    .addOption(severity('--fail-on <level>', 'exit with code 1 when findings at/above this severity exist (default: high)'))
-    .addOption(new Option('--format <format>', 'report format').choices(REPORT_FORMATS as unknown as string[]))
+    .addOption(
+      severity(
+        '--fail-on <level>',
+        'exit with code 1 when findings at/above this severity exist (default: high)',
+      ),
+    )
+    .addOption(
+      new Option('--format <format>', 'report format').choices(REPORT_FORMATS as unknown as string[]),
+    )
     .option('-o, --output <path>', 'write the report to this file or directory')
     .option('-c, --config <path>', 'path to a gmtest config file')
     .option('--allow-config-exec', 'allow loading gmtest.config.js/.ts (executes code from the project)')
@@ -65,7 +76,10 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
     .option('-v, --verbose', 'verbose output: full traces, all coverage notes, version resolution')
     .option('-q, --quiet', 'only print the report')
     .action(async (pathArg: string | undefined, opts) => {
-      exitCode = await testCommand({ ...opts, path: pathArg }, { cwd, stdout, stderr, ...(rc.launcher ? { launcher: rc.launcher } : {}) });
+      exitCode = await testCommand(
+        { ...opts, path: pathArg },
+        { cwd, stdout, stderr, ...(rc.launcher ? { launcher: rc.launcher } : {}) },
+      );
     });
 
   program
@@ -98,7 +112,11 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
   program
     .command('report')
     .description('re-render the last scan (saved in .gmtest/last-scan.json) in another format')
-    .addOption(new Option('--format <format>', 'report format').choices(REPORT_FORMATS as unknown as string[]).default('terminal'))
+    .addOption(
+      new Option('--format <format>', 'report format')
+        .choices(REPORT_FORMATS as unknown as string[])
+        .default('terminal'),
+    )
     .option('-i, --input <file>', 'saved scan to render')
     .option('-o, --output <path>', 'write the report to this file or directory')
     .addOption(severity('--severity <level>', 'hide findings below this severity'))
@@ -123,7 +141,12 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
     return exitCode;
   } catch (err) {
     if (err instanceof CommanderError) {
-      if (err.code === 'commander.helpDisplayed' || err.code === 'commander.version' || err.code === 'commander.help') return EXIT_CODES.ok;
+      if (
+        err.code === 'commander.helpDisplayed' ||
+        err.code === 'commander.version' ||
+        err.code === 'commander.help'
+      )
+        return EXIT_CODES.ok;
       return EXIT_CODES.usage;
     }
     if (err instanceof CancelledError) {
@@ -136,7 +159,10 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
     }
     stderr.write(`gm: internal error: ${errorMessage(err)}\n`);
     if (process.env.GMTEST_DEBUG && err instanceof Error && err.stack) stderr.write(`${err.stack}\n`);
-    else stderr.write('Set GMTEST_DEBUG=1 for a stack trace, and please report this at the project issue tracker.\n');
+    else
+      stderr.write(
+        'Set GMTEST_DEBUG=1 for a stack trace, and please report this at the project issue tracker.\n',
+      );
     return EXIT_CODES.internal;
   }
 }

@@ -84,13 +84,49 @@ export function dedupeFindings(findings: readonly Finding[]): Finding[] {
           (f.trace?.length ?? 0) > (existing.trace?.length ?? 0)));
     const merged: Finding = better ? { ...f, relatedLocations: existing.relatedLocations } : existing;
     const other = better ? existing : f;
-    const sameSpot = other.location.line === merged.location.line && other.location.file === merged.location.file;
+    const sameSpot =
+      other.location.line === merged.location.line && other.location.file === merged.location.file;
     if (!sameSpot) merged.relatedLocations = [...(merged.relatedLocations ?? []), other.location];
     if (!merged.relatedLocations?.length) delete merged.relatedLocations;
     byKey.set(key, merged);
     keyByFingerprint.set(merged.fingerprint, key);
   }
-  return sortFindings([...byKey.values()]);
+  return sortFindings(correlateBySource([...byKey.values()]));
+}
+
+/**
+ * Correlation: several sinks of the same rule fed by the same source location
+ * (e.g. one CLI argument used in six fs calls) describe one root cause. They are
+ * reported once, at the first sink, with the other sinks as related locations.
+ */
+export function correlateBySource(findings: Finding[]): Finding[] {
+  const groups = new Map<string, Finding[]>();
+  const out: Finding[] = [];
+  for (const f of findings) {
+    const src = f.trace?.[0];
+    if (!src || src.kind !== 'source') {
+      out.push(f);
+      continue;
+    }
+    const key = `${f.ruleId}|${src.file}|${src.line}|${src.column}|${f.location.file}`;
+    const g = groups.get(key);
+    if (g) g.push(f);
+    else groups.set(key, [f]);
+  }
+  for (const g of groups.values()) {
+    sortFindings(g);
+    g.sort((a, b) => a.location.line - b.location.line || a.location.column - b.location.column);
+    const [first, ...rest] = g as [Finding, ...Finding[]];
+    if (rest.length) {
+      first.relatedLocations = [...(first.relatedLocations ?? []), ...rest.map((r) => r.location)];
+      first.evidence = {
+        ...first.evidence,
+        message: `${first.evidence.message} The same input also reaches ${rest.length} other sink(s) in this file (see related locations).`,
+      };
+    }
+    out.push(first);
+  }
+  return out;
 }
 
 export function sortFindings(findings: Finding[]): Finding[] {

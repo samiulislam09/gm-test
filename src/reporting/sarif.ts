@@ -2,8 +2,20 @@ import { allRules } from '../analyzers/index.js';
 import type { Finding, RuleMeta, Severity } from '../core/types.js';
 import type { ReportModel } from './model.js';
 
-const SECURITY_SEVERITY: Record<Severity, string> = { critical: '9.5', high: '8.0', medium: '5.5', low: '3.0', info: '1.0' };
-const LEVEL: Record<Severity, 'error' | 'warning' | 'note'> = { critical: 'error', high: 'error', medium: 'warning', low: 'note', info: 'note' };
+const SECURITY_SEVERITY: Record<Severity, string> = {
+  critical: '9.5',
+  high: '8.0',
+  medium: '5.5',
+  low: '3.0',
+  info: '1.0',
+};
+const LEVEL: Record<Severity, 'error' | 'warning' | 'note'> = {
+  critical: 'error',
+  high: 'error',
+  medium: 'warning',
+  low: 'note',
+  info: 'note',
+};
 const PRECISION = { high: 'high', medium: 'medium', low: 'low' } as const;
 
 /** SARIF 2.1.0 output compatible with GitHub Code Scanning. */
@@ -11,14 +23,21 @@ export function renderSarif(model: ReportModel): string {
   const { result, findings } = model;
   const known = new Map(allRules().map((r) => [r.id, r]));
   const usedIds = [...new Set(findings.map((f) => f.ruleId))].sort();
-  const rules = usedIds.map((id) => sarifRule(known.get(id), findings.find((f) => f.ruleId === id)!));
+  const rules = usedIds.map((id) =>
+    sarifRule(
+      known.get(id),
+      findings.find((f) => f.ruleId === id)!,
+    ),
+  );
   const index = new Map(usedIds.map((id, i) => [id, i]));
 
   const notifications = [
     ...result.coverage.failures.map((f) => ({
       level: 'error',
       message: { text: `${f.analyzer}: ${f.message}` },
-      ...(f.file ? { locations: [{ physicalLocation: { artifactLocation: { uri: f.file, uriBaseId: '%SRCROOT%' } } }] } : {}),
+      ...(f.file
+        ? { locations: [{ physicalLocation: { artifactLocation: { uri: f.file, uriBaseId: '%SRCROOT%' } } }] }
+        : {}),
     })),
     ...result.coverage.files
       .filter((f) => f.status === 'parse-failed' || f.status === 'timed-out')
@@ -69,7 +88,9 @@ function sarifRule(meta: RuleMeta | undefined, sample: Finding) {
   const severity = meta?.severity ?? sample.severity;
   return {
     id: sample.ruleId,
-    name: sample.ruleId.replace(/[^A-Za-z0-9]+(.)?/g, (_m, c: string | undefined) => (c ? c.toUpperCase() : '')),
+    name: sample.ruleId.replace(/[^A-Za-z0-9]+(.)?/g, (_m, c: string | undefined) =>
+      c ? c.toUpperCase() : '',
+    ),
     shortDescription: { text: title },
     fullDescription: { text: description },
     help: {
@@ -98,9 +119,16 @@ function sarifResult(f: Finding, ruleIndex: number) {
     ruleIndex,
     level: LEVEL[f.severity],
     message: { text: `${f.title}: ${f.evidence.message}` },
-    locations: [{ physicalLocation: { artifactLocation: { uri: f.location.file, uriBaseId: '%SRCROOT%' }, region } }],
+    locations: [
+      { physicalLocation: { artifactLocation: { uri: f.location.file, uriBaseId: '%SRCROOT%' }, region } },
+    ],
     partialFingerprints: { 'gmtest/v1': f.fingerprint },
-    properties: { severity: f.severity, confidence: f.confidence, origin: f.origin, 'security-severity': SECURITY_SEVERITY[f.severity] },
+    properties: {
+      severity: f.severity,
+      confidence: f.confidence,
+      origin: f.origin,
+      'security-severity': SECURITY_SEVERITY[f.severity],
+    },
   };
   if (f.trace?.length) {
     res.codeFlows = [
@@ -125,7 +153,10 @@ function sarifResult(f: Finding, ruleIndex: number) {
   if (f.relatedLocations?.length) {
     res.relatedLocations = f.relatedLocations.map((l, i) => ({
       id: i,
-      physicalLocation: { artifactLocation: { uri: l.file, uriBaseId: '%SRCROOT%' }, region: { startLine: l.line, startColumn: l.column } },
+      physicalLocation: {
+        artifactLocation: { uri: l.file, uriBaseId: '%SRCROOT%' },
+        region: { startLine: l.line, startColumn: l.column },
+      },
     }));
   }
   return res;

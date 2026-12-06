@@ -22,7 +22,22 @@ export interface ParsedLockfile {
 export function parseNpmLock(text: string): ParsedLockfile {
   const data = JSON.parse(text) as {
     lockfileVersion?: number;
-    packages?: Record<string, { name?: string; version?: string; dev?: boolean; devOptional?: boolean; resolved?: string; integrity?: string; hasInstallScript?: boolean; link?: boolean; dependencies?: Record<string, string>; devDependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }>;
+    packages?: Record<
+      string,
+      {
+        name?: string;
+        version?: string;
+        dev?: boolean;
+        devOptional?: boolean;
+        resolved?: string;
+        integrity?: string;
+        hasInstallScript?: boolean;
+        link?: boolean;
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+        optionalDependencies?: Record<string, string>;
+      }
+    >;
     dependencies?: Record<string, NpmV1Dep>;
   };
   const packages: LockedPackage[] = [];
@@ -40,7 +55,9 @@ export function parseNpmLock(text: string): ParsedLockfile {
       packages.push(pkg);
     }
     const root = data.packages[''];
-    const rootDeclared = root ? { ...root.optionalDependencies, ...root.devDependencies, ...root.dependencies } : undefined;
+    const rootDeclared = root
+      ? { ...root.optionalDependencies, ...root.devDependencies, ...root.dependencies }
+      : undefined;
     return { format: 'npm', packages, ...(rootDeclared ? { rootDeclared } : {}) };
   }
   const walk = (deps: Record<string, NpmV1Dep> | undefined) => {
@@ -69,7 +86,12 @@ interface NpmV1Dep {
 
 /** pnpm-lock.yaml v5–v9 package keys: `/name/1.2.3`, `/name@1.2.3`, `name@1.2.3(peer@x)`. */
 export function parsePnpmLock(text: string): ParsedLockfile {
-  const data = parseYaml(text) as { packages?: Record<string, { dev?: boolean; resolution?: { integrity?: string; tarball?: string }; requiresBuild?: boolean }> } | null;
+  const data = parseYaml(text) as {
+    packages?: Record<
+      string,
+      { dev?: boolean; resolution?: { integrity?: string; tarball?: string }; requiresBuild?: boolean }
+    >;
+  } | null;
   const packages: LockedPackage[] = [];
   for (const [key, p] of Object.entries(data?.packages ?? {})) {
     const clean = key.replace(/^\//, '').replace(/\(.*$/, '');
@@ -89,7 +111,10 @@ export function parsePnpmLock(text: string): ParsedLockfile {
 export function parseYarnLock(text: string): ParsedLockfile {
   const packages: LockedPackage[] = [];
   if (/^__metadata:/m.test(text)) {
-    const data = parseYaml(text) as Record<string, { version?: string; resolution?: string; checksum?: string }> | null;
+    const data = parseYaml(text) as Record<
+      string,
+      { version?: string; resolution?: string; checksum?: string }
+    > | null;
     for (const [key, entry] of Object.entries(data ?? {})) {
       if (key === '__metadata' || !entry?.version) continue;
       const first = key.split(',')[0]!.trim();

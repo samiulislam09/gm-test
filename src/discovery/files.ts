@@ -174,4 +174,3 @@ function readSmallText(p: string): string | undefined {
     return undefined;
   }
 }
-

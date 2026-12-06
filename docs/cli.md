@@ -1,0 +1,69 @@
+# CLI reference
+
+## `gm test [path]`
+
+Scans the project containing `path` (default: current directory). The project
+root is the nearest directory with `package.json`, `.git` or a gmtest config;
+inside a monorepo the workspace root is used.
+
+| Option | Description |
+|---|---|
+| `--full` | Ignore the cache and analyze everything |
+| `--changed [base]` | Analyze only files changed relative to a git ref (default `HEAD`), plus untracked files. Other files are reported as excluded |
+| `--strict` | Fail on any finding (low and above) and when any file is partially analyzed, failed to parse, failed analysis or timed out |
+| `--severity <level>` | Hide findings below `critical`/`high`/`medium`/`low`/`info` (does not change pass/fail) |
+| `--fail-on <level>` | Exit 1 when findings at/above this severity exist (default `high`) |
+| `--format <fmt>` | `terminal` (default), `json`, `html`, `sarif` |
+| `-o, --output <path>` | Write the report to a file, or `gmtest-report.<ext>` inside a directory. The terminal summary is still printed |
+| `-c, --config <path>` | Use a specific config file |
+| `--allow-config-exec` | Allow `gmtest.config.js/.ts` (runs project code) |
+| `--online` | Query OSV for known vulnerable dependencies (sends package names and versions only) |
+| `--no-cache` | Neither read nor write `.gmtest/` |
+| `--no-color` | Plain output (also honors `NO_COLOR`) |
+| `-v, --verbose` | Full traces, every coverage note, version resolution |
+| `-q, --quiet` | Only the report |
+| `--no-local` | Do not delegate to a project-local installation |
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Passed |
+| 1 | Findings at/above `failOn`, or `--strict` conditions |
+| 2 | Usage or configuration error |
+| 3 | Internal error (set `GMTEST_DEBUG=1` for a stack trace) |
+| 130 | Cancelled (Ctrl+C) |
+
+## `gm init [--force] [--script]`
+
+Creates `gmtest.config.json`, adds `.gmtest/` to an existing `.gitignore`, and
+with `--script` adds `"security": "gm test"` to `package.json`.
+
+## `gm rules [ruleId] [--json]`
+
+Lists all rules, or prints one rule's description, severity, confidence,
+CWE/OWASP mapping, remediation, known false positives and references.
+
+## `gm config [-c path] [--allow-config-exec]`
+
+Validates the configuration and prints the resolved result (defaults applied).
+
+## `gm report [--format f] [-i file] [-o path] [--severity] [--fail-on] [--strict]`
+
+Re-renders the last scan saved in `.gmtest/last-scan.json` (written by `gm test`
+unless `--no-cache`), e.g. to produce HTML after a terminal run.
+
+## `gm version [--json]`
+
+Prints the version, the installation path, whether a global `gm` delegated to a
+project-local install, and the Node.js version.
+
+## Inline suppressions
+
+```js
+// gmtest-ignore-next-line js/command-injection -- argv comes from our own wrapper script
+exec(`git ${process.argv[2]}`);
+exec(cmd); // gmtest-ignore-line js/command-injection
+```
+
+Suppressed findings are listed in JSON/HTML reports with their reason.

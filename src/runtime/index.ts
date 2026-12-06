@@ -46,7 +46,8 @@ export function securityHeaders(opts: SecurityHeadersOptions = {}): Middleware {
     if (coop) res.setHeader('Cross-Origin-Opener-Policy', coop);
     if (opts.contentSecurityPolicy) res.setHeader('Content-Security-Policy', opts.contentSecurityPolicy);
     const secure = (req.socket as { encrypted?: boolean } | undefined)?.encrypted === true;
-    if (hsts !== false && secure) res.setHeader('Strict-Transport-Security', `max-age=${hsts}; includeSubDomains`);
+    if (hsts !== false && secure)
+      res.setHeader('Strict-Transport-Security', `max-age=${hsts}; includeSubDomains`);
     next();
   };
 }
@@ -70,7 +71,8 @@ export interface RateLimitOptions {
 
 /** Fixed-window, in-memory, per-process rate limiter that responds 429 with standard RateLimit headers. */
 export function rateLimit(opts: RateLimitOptions): Middleware {
-  if (!(opts.windowMs > 0) || !(opts.max > 0)) throw new RangeError('rateLimit: windowMs and max must be positive');
+  if (!(opts.windowMs > 0) || !(opts.max > 0))
+    throw new RangeError('rateLimit: windowMs and max must be positive');
   const now = opts.now ?? Date.now;
   const keyOf = opts.key ?? ((req: Req) => req.socket?.remoteAddress ?? 'unknown');
   const hits = new Map<string, { count: number; resetAt: number }>();
@@ -173,10 +175,17 @@ export interface SecurityEvent {
   timestamp: string;
 }
 
-const EVENT_TYPES: Record<number, SecurityEvent['type']> = { 401: 'unauthorized', 403: 'forbidden', 413: 'payload-too-large', 429: 'rate-limited' };
+const EVENT_TYPES: Record<number, SecurityEvent['type']> = {
+  401: 'unauthorized',
+  403: 'forbidden',
+  413: 'payload-too-large',
+  429: 'rate-limited',
+};
 
 /** Emits a structured event for 401/403/413/429/5xx responses. Never logs bodies, headers or query strings. */
-export function securityEventLogger(sink: (e: SecurityEvent) => void = (e) => console.warn(JSON.stringify({ gmtest: 'security-event', ...e }))): Middleware {
+export function securityEventLogger(
+  sink: (e: SecurityEvent) => void = (e) => console.warn(JSON.stringify({ gmtest: 'security-event', ...e })),
+): Middleware {
   return (req, res, next) => {
     res.on('finish', () => {
       const type = EVENT_TYPES[res.statusCode] ?? (res.statusCode >= 500 ? 'server-error' : undefined);

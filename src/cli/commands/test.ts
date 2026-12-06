@@ -43,8 +43,14 @@ export async function testCommand(opts: TestOptions, io: CommandIO): Promise<num
   logger.verbose(`gmtest ${VERSION} (node ${process.version}, ${process.platform}-${process.arch})`);
   if (io.launcher) {
     const l = io.launcher;
-    if (l.delegated) logger.verbose(`using the project's local gmtest installation at ${l.runningFrom} (invoked from ${l.invokedFrom})`);
-    else logger.verbose(`using gmtest installed at ${l.runningFrom}${l.localDisabled ? ' (local resolution disabled)' : ''}`);
+    if (l.delegated)
+      logger.verbose(
+        `using the project's local gmtest installation at ${l.runningFrom} (invoked from ${l.invokedFrom})`,
+      );
+    else
+      logger.verbose(
+        `using gmtest installed at ${l.runningFrom}${l.localDisabled ? ' (local resolution disabled)' : ''}`,
+      );
   }
 
   const controller = new AbortController();
@@ -87,13 +93,27 @@ export async function testCommand(opts: TestOptions, io: CommandIO): Promise<num
 
   if (opts.cache !== false) saveLastScan(result, logger);
 
-  const outputSpec = opts.output ? { output: opts.output, source: 'cli' as const } : result.config.report.output ? { output: result.config.report.output, source: 'config' as const } : undefined;
+  const outputSpec = opts.output
+    ? { output: opts.output, source: 'cli' as const }
+    : result.config.report.output
+      ? { output: result.config.report.output, source: 'config' as const }
+      : undefined;
   if (outputSpec) {
-    const file = resolveOutputPath({ ...outputSpec, root: outputSpec.source === 'cli' ? io.cwd : result.meta.root, format });
+    const file = resolveOutputPath({
+      ...outputSpec,
+      root: outputSpec.source === 'cli' ? io.cwd : result.meta.root,
+      format,
+    });
     writeReportFile(file, render(model, format, { color: false, verbose: !!opts.verbose }));
     if (format !== 'terminal') {
       // Keep the human summary visible when the full report goes to a file.
-      io.stdout.write(render(model, 'terminal', { color: opts.color !== false && shouldUseColor(io.stdout), verbose: false, maxDetailed: opts.quiet ? 0 : 20 }));
+      io.stdout.write(
+        render(model, 'terminal', {
+          color: opts.color !== false && shouldUseColor(io.stdout),
+          verbose: false,
+          maxDetailed: opts.quiet ? 0 : 20,
+        }),
+      );
     }
     logger.info(`Report written to ${file}`);
   } else {

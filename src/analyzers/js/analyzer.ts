@@ -17,7 +17,10 @@ import { JS_RULES, PATTERN_RULES, TAINT_RULES } from './rules-meta.js';
 import { AnalysisTimeoutError, TaintEngine, type SinkHit } from './taint/engine.js';
 
 const ANALYZER_ID = 'javascript';
-const TAINT_RULE_IDS = new Set<string>([...Object.values(TAINT_RULES).map((r) => r.id), PATTERN_RULES.idor.id]);
+const TAINT_RULE_IDS = new Set<string>([
+  ...Object.values(TAINT_RULES).map((r) => r.id),
+  PATTERN_RULES.idor.id,
+]);
 const OWNERSHIP_CHECK =
   /req\.user|req\.auth|request\.user|session\.user|currentUser|getServerSession|auth\(\)|userId|ownerId|owner\b|authorId|tenantId|accountId|organizationId|orgId|\bcan\(|authorize|ability|permission|policy|isAdmin|role|@UseGuards|ForbiddenException|403/i;
 
@@ -34,11 +37,18 @@ export const javascriptAnalyzer: Analyzer = {
     const taintEnabled = ctx.config.analysis.taintAnalysis;
 
     for (const rule of JS_RULES) {
-      if (!ctx.isRuleEnabled(rule.id)) ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, 'disabled by configuration');
-      else if (TAINT_RULE_IDS.has(rule.id) && !taintEnabled) ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, 'analysis.taintAnalysis is disabled');
+      if (!ctx.isRuleEnabled(rule.id))
+        ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, 'disabled by configuration');
+      else if (TAINT_RULE_IDS.has(rule.id) && !taintEnabled)
+        ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, 'analysis.taintAnalysis is disabled');
       else if (rule.frameworks?.length && !rule.frameworks.some((f) => frameworks.has(f))) {
-        ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, `framework not detected (${rule.frameworks.join(', ')})`);
-      } else if (jsFiles.length === 0) ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, 'no JavaScript/TypeScript files in scope');
+        ctx.coverage.ruleSkipped(
+          rule.id,
+          ANALYZER_ID,
+          `framework not detected (${rule.frameworks.join(', ')})`,
+        );
+      } else if (jsFiles.length === 0)
+        ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, 'no JavaScript/TypeScript files in scope');
       else ctx.coverage.ruleExecuted(rule.id, ANALYZER_ID);
     }
     if (jsFiles.length === 0) return [];
@@ -53,11 +63,15 @@ export const javascriptAnalyzer: Analyzer = {
         hashes.set(f.relPath, 'unreadable');
       }
     }
-    const programHash = sha256([...hashes.entries()].map(([k, v]) => `${k}:${v}`).join('\n') + [...frameworks].sort().join(','));
+    const programHash = sha256(
+      [...hashes.entries()].map(([k, v]) => `${k}:${v}`).join('\n') + [...frameworks].sort().join(','),
+    );
     if (ctx.cache.enabled) {
       const cached = jsFiles.map((f) => ctx.cache.get(`${ANALYZER_ID}:${f.relPath}`, programHash));
       if (cached.every((c) => c !== undefined)) {
-        ctx.logger.verbose(`javascript: reusing cached results for ${jsFiles.length} files (no JS/TS changes)`);
+        ctx.logger.verbose(
+          `javascript: reusing cached results for ${jsFiles.length} files (no JS/TS changes)`,
+        );
         jsFiles.forEach((f, i) => ctx.coverage.record(f.relPath, ANALYZER_ID, cached[i]!.outcome));
         return cached.flatMap((c) => c!.findings);
       }
@@ -99,7 +113,10 @@ export const javascriptAnalyzer: Analyzer = {
       let outcome: AnalyzerOutcome = { status: 'analyzed' };
       const findings: Finding[] = [];
       if (!sf) {
-        outcome = { status: 'parse-failed', reason: build.readFailures.get(file.absPath) ?? 'file could not be loaded' };
+        outcome = {
+          status: 'parse-failed',
+          reason: build.readFailures.get(file.absPath) ?? 'file could not be loaded',
+        };
         ctx.coverage.record(file.relPath, ANALYZER_ID, outcome);
         ctx.coverage.failure({ analyzer: ANALYZER_ID, file: file.relPath, message: outcome.reason });
         continue;
@@ -112,7 +129,10 @@ export const javascriptAnalyzer: Analyzer = {
           const pos = first.start !== undefined ? sf.getLineAndCharacterOfPosition(first.start) : undefined;
           const msg = ts.flattenDiagnosticMessageText(first.messageText, ' ');
           const reason = `${syntax.length} syntax error(s), first at line ${pos ? pos.line + 1 : '?'}: ${msg}; analyzed the error-recovered syntax tree`;
-          outcome = sf.statements.length === 0 ? { status: 'parse-failed', reason } : { status: 'partially-analyzed', reason };
+          outcome =
+            sf.statements.length === 0
+              ? { status: 'parse-failed', reason }
+              : { status: 'partially-analyzed', reason };
         }
         if (taintEnabled) {
           let hits: SinkHit[] = [];
@@ -120,7 +140,10 @@ export const javascriptAnalyzer: Analyzer = {
             hits = engine.analyzeFile(sf, ctx.config.analysis.fileTimeoutMs);
           } catch (err) {
             if (!(err instanceof AnalysisTimeoutError)) throw err;
-            outcome = { status: 'timed-out', reason: `taint analysis exceeded ${ctx.config.analysis.fileTimeoutMs} ms; pattern checks still ran` };
+            outcome = {
+              status: 'timed-out',
+              reason: `taint analysis exceeded ${ctx.config.analysis.fileTimeoutMs} ms; pattern checks still ran`,
+            };
           }
           for (const hit of hits) {
             if (!ruleActive(hit.rule.id)) continue;
@@ -128,12 +151,22 @@ export const javascriptAnalyzer: Analyzer = {
             findings.push(hitToFinding(hit, testFile));
           }
         }
-        const reports = runPatternChecks({ sf, imports: collectImports(sf), facts, isTestFile: testFile, frameworks });
+        const reports = runPatternChecks({
+          sf,
+          imports: collectImports(sf),
+          facts,
+          isTestFile: testFile,
+          frameworks,
+        });
         for (const r of reports) {
           if (!ruleActive(r.rule.id)) continue;
           const loc = location(r.node, sf, file.relPath);
           // A dynamic-eval pattern at the same spot as a proven code injection is redundant.
-          if (r.rule.id === PATTERN_RULES.dynamicEval.id && findings.some((f) => f.ruleId === TAINT_RULES.codeInjection.id && f.location.line === loc.line)) continue;
+          if (
+            r.rule.id === PATTERN_RULES.dynamicEval.id &&
+            findings.some((f) => f.ruleId === TAINT_RULES.codeInjection.id && f.location.line === loc.line)
+          )
+            continue;
           const confidence: Confidence | undefined = testFile ? 'low' : r.confidence;
           const input: Parameters<typeof createFinding>[0] = {
             rule: r.rule,
@@ -180,8 +213,15 @@ function hitToFinding(hit: SinkHit, testFile: boolean): Finding {
   const notes: string[] = [];
 
   if (origin.type === 'source' && origin.kind === 'cli') {
-    severity = cap(severity, 'medium');
-    notes.push('The source is a command-line argument, which is usually controlled by the person running the program.');
+    // Whoever passes CLI arguments already controls the process. Paths/URLs from argv are how
+    // CLIs normally work; only execution sinks stay notable (scripts invoked by other programs).
+    const execution =
+      hit.kind === 'command' || hit.kind === 'code' || hit.kind === 'sql' || hit.kind === 'template';
+    severity = cap(severity, execution ? 'medium' : 'low');
+    if (!execution) confidence = 'low';
+    notes.push(
+      'The source is a command-line argument, which is usually controlled by the person running the program.',
+    );
   }
   if (origin.type === 'source' && origin.kind === 'browser' && hit.kind === 'ssrf') {
     severity = cap(severity, 'medium');
@@ -189,7 +229,9 @@ function hitToFinding(hit: SinkHit, testFile: boolean): Finding {
   }
   if (hit.taint.validated) {
     confidence = 'low';
-    notes.push(`The value passes ${hit.taint.validated}; verify that the schema restricts it to a safe format for this sink.`);
+    notes.push(
+      `The value passes ${hit.taint.validated}; verify that the schema restricts it to a safe format for this sink.`,
+    );
   }
   const callSteps = hit.taint.steps.filter((s) => s.kind === 'call').length;
   if (callSteps > 2 && confidence === 'high') confidence = 'medium';
