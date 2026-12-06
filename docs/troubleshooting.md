@@ -6,7 +6,7 @@
 **`gm: gmtest requires Node.js >= 22.12`.** Upgrade Node.js (22 or 24 LTS).
 
 **`the project-local gmtest … is incomplete`.** The global `gm` found
-`node_modules/gmtest` but it is broken. Run `npm install -D gmtest` again, or
+`node_modules/@sawon19/gmtest` but it is broken. Run `npm install -D @sawon19/gmtest` again, or
 `gm --no-local test` to use the global installation.
 
 **Unexpected version.** `gm version` shows the running installation and whether

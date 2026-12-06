@@ -6,7 +6,7 @@ gmtest is published to npm as **`gmtest`** and installs two executables:
 ## Per project (recommended)
 
 ```bash
-npm install -D gmtest
+npm install -D @sawon19/gmtest
 npx gm test
 ```
 
@@ -20,7 +20,7 @@ npm run security
 ## Global
 
 ```bash
-npm install -g gmtest
+npm install -g @sawon19/gmtest
 gm test
 ```
 
@@ -29,7 +29,7 @@ gm test
 The `gm` launcher (`bin/gm.js`) decides which installation to run, in this order:
 
 1. **Project-local wins.** Starting from the current working directory and
-   walking up, the first `node_modules/gmtest` found is used — even when you
+   walking up, the first `node_modules/@sawon19/gmtest` found is used — even when you
    typed a global `gm`. This mirrors eslint/jest/prettier: the version pinned in
    the project's `package.json` is what CI and every developer run.
 2. Otherwise, the installation that owns the invoked executable runs.
@@ -64,6 +64,6 @@ executable and does not conflict.
 ## Uninstall
 
 ```bash
-npm uninstall -D gmtest     # or: npm uninstall -g gmtest
+npm uninstall -D @sawon19/gmtest     # or: npm uninstall -g @sawon19/gmtest
 rm -rf .gmtest              # local cache and last-scan file
 ```

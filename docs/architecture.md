@@ -15,7 +15,7 @@ src/
     config/               Dockerfile, docker-compose, GitHub Actions, .env
     dependencies/         lockfile parsers, offline checks, OSV adapter
   reporting/              terminal, JSON, SARIF, HTML, output sanitization
-  runtime/                opt-in middleware (separate entry point: gmtest/runtime)
+  runtime/                opt-in middleware (separate entry point: @sawon19/gmtest/runtime)
   docs/                   rule catalog generator
 ```
 

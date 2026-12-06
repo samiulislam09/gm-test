@@ -62,7 +62,7 @@ Status legend: **Implemented** (built and covered by tests) · **Partial**
 | Inline and config suppressions | Implemented | Suppressed findings remain in reports |
 | Coverage report | Implemented | Per-file, per-analyzer, per-rule, documented formula |
 
-## Runtime (`gmtest/runtime`)
+## Runtime (`@sawon19/gmtest/runtime`)
 
 | Capability | Status |
 |---|---|

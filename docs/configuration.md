@@ -70,6 +70,6 @@ configs need Node.js ≥ 22.18 (native type stripping).
 
 ```ts
 // gmtest.config.ts — run with: gm test --allow-config-exec
-import { defineConfig } from 'gmtest';
+import { defineConfig } from '@sawon19/gmtest';
 export default defineConfig({ report: { failOn: 'medium' } });
 ```

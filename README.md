@@ -3,7 +3,7 @@
 **Zero-AI, local-first application security testing for JavaScript and TypeScript.**
 
 ```bash
-npm install -D gmtest
+npm install -D @sawon19/gmtest
 npx gm test
 ```
 
@@ -14,7 +14,7 @@ lockfile analysis. No AI model, no API key, no account, and your source code
 never leaves your machine.
 
 ```text
-gmtest Security Test  v0.1.0 · shop-api · full scan · 0.4s
+gmtest Security Test  v1.0.5 · shop-api · full scan · 0.4s
 
 1. [CRITICAL] SQL injection (js/sql-injection, confidence: high)
    src/service.js:8:10
@@ -78,10 +78,10 @@ See the full [rule catalog](docs/rules.md) (87 rules) and the honest
 ## Install
 
 ```bash
-npm install -D gmtest     # per project (recommended — version pinned in package.json)
+npm install -D @sawon19/gmtest     # per project (recommended — version pinned in package.json)
 npx gm test
 
-npm install -g gmtest     # global
+npm install -g @sawon19/gmtest     # global
 gm test
 ```
 
@@ -117,13 +117,13 @@ Full reference: [CLI](docs/cli.md) · [configuration](docs/configuration.md) ·
 
 ## Runtime protection (optional)
 
-Static analysis and runtime protection are different things. `gmtest/runtime`
+Static analysis and runtime protection are different things. `@sawon19/gmtest/runtime`
 offers small, dependency-free, opt-in middleware — security headers, rate
 limiting, request size limits, secure cookie defaults and security event
 logging — that only takes effect where you mount it:
 
 ```js
-import { securityHeaders, rateLimit } from 'gmtest/runtime';
+import { securityHeaders, rateLimit } from '@sawon19/gmtest/runtime';
 app.use(securityHeaders());
 app.post('/login', rateLimit({ windowMs: 60_000, max: 5 }), login);
 ```

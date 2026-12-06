@@ -4,7 +4,7 @@
  *
  * Version resolution (documented in docs/installation.md):
  *   1. If the current working directory is inside a project that has gmtest
- *      installed locally (node_modules/gmtest), that installation runs —
+ *      installed locally (node_modules/@sawon19/gmtest), that installation runs —
  *      even when the user invoked a global `gm`. The project's pinned version
  *      always wins, like eslint/jest/prettier.
  *   2. Otherwise the installation that owns this file runs.
@@ -31,7 +31,7 @@ argv = argv.filter((a) => a !== '--no-local');
 function findLocalInstall(start) {
   let dir = path.resolve(start);
   for (;;) {
-    const candidate = path.join(dir, 'node_modules', 'gmtest');
+    const candidate = path.join(dir, 'node_modules', '@sawon19', 'gmtest');
     if (existsSync(path.join(candidate, 'package.json'))) {
       try {
         return realpathSync(candidate);
@@ -60,8 +60,8 @@ if (!existsSync(entry)) {
   console.error(
     delegated
       ? `gm: the project-local gmtest at ${runningFrom} is incomplete (missing dist/cli/main.js).\n` +
-          `    Reinstall it (npm install -D gmtest) or run with --no-local to use ${selfRoot}.`
-      : `gm: gmtest installation at ${runningFrom} is incomplete (missing dist/cli/main.js). Reinstall gmtest.`,
+          `    Reinstall it (npm install -D @sawon19/gmtest) or run with --no-local to use ${selfRoot}.`
+      : `gm: gmtest installation at ${runningFrom} is incomplete (missing dist/cli/main.js). Reinstall @sawon19/gmtest.`,
   );
   process.exit(2);
 }

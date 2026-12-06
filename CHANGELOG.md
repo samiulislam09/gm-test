@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+## [1.0.5] - 2026-12-07
 
 ### Added
 - `gm` CLI: `test`, `init`, `rules`, `config`, `report`, `version`; `gmtest` alias executable.
@@ -17,4 +17,4 @@ All notable changes to this project are documented here. The format follows
 - Coverage engine with per-file statuses and a documented coverage formula.
 - Terminal, JSON, SARIF 2.1.0 and HTML reports; deduplication, correlation, suppressions.
 - Content-hash cache, `--changed`, per-file time budgets and cancellation.
-- Opt-in runtime middleware (`gmtest/runtime`).
+- Opt-in runtime middleware (`@sawon19/gmtest/runtime`).

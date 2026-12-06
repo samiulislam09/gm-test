@@ -103,7 +103,7 @@ describe('installation', () => {
     const delegated = JSON.parse(sh(globalBin(), ['version', '--json'], project).out);
     expect(delegated.delegatedToLocal).toBe(true);
     expect(realpathSync(delegated.installation)).toBe(
-      realpathSync(path.join(project, 'node_modules', 'gmtest')),
+      realpathSync(path.join(project, 'node_modules', '@sawon19', 'gmtest')),
     );
     const forced = JSON.parse(sh(globalBin(), ['version', '--json', '--no-local'], project).out);
     expect(forced.delegatedToLocal).toBe(false);
