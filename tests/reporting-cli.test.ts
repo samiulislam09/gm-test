@@ -64,13 +64,19 @@ describe('reporters', () => {
   });
 
   it('HTML report escapes project content and pins its script with a CSP hash', async () => {
+    // Windows forbids < > in file names; still exercise attribute/entity escaping there.
+    const evilName =
+      process.platform === 'win32'
+        ? `src/x' onerror=alert(1) &amp;.js`
+        : 'src/<img src=x onerror=alert(1)>.js';
     const r = await scanProject({
       files: {
-        'src/<img src=x onerror=alert(1)>.js': `const { exec } = require('child_process');\nexec('ls ' + process.argv[2] + '</script><script>alert(1)</script>');`,
+        [evilName]: `const { exec } = require('child_process');\nexec('ls ' + process.argv[2] + '</script><script>alert(1)</script>');`,
       },
     });
     const html = render(buildReportModel(r, opts), 'html', { color: false, verbose: false });
     expect(html).not.toContain('<img src=x');
+    expect(html).not.toContain("x' onerror");
     expect(html).not.toContain('<script>alert(1)</script>');
     const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
     const hash = createHash('sha256').update(script).digest('base64');
