@@ -6,7 +6,7 @@ export interface ReportOptions {
   threshold: Severity;
   /** Findings at/above this severity fail the run. */
   failOn: Severity;
-  /** --strict: analysis failures/timeouts also fail the run. */
+  /** --strict: partial analysis, analysis failures and timeouts also fail the run. */
   strict: boolean;
 }
 
@@ -41,6 +41,7 @@ export function buildReportModel(result: ScanResult, opts: ReportOptions): Repor
     const s = result.coverage.summary;
     const broken = s.filesParseFailed + s.filesAnalysisFailed + s.filesTimedOut;
     if (broken > 0) reasons.push(`${broken} file(s) failed analysis or timed out (--strict)`);
+    if (s.filesPartiallyAnalyzed > 0) reasons.push(`${s.filesPartiallyAnalyzed} file(s) only partially analyzed (--strict)`);
     const failedAnalyzers = result.meta.analyzers.filter((a) => a.status === 'failed');
     if (failedAnalyzers.length) reasons.push(`analyzer failure: ${failedAnalyzers.map((a) => a.id).join(', ')} (--strict)`);
   }

@@ -40,7 +40,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "test:install": "npm run build && vitest run --config vitest.install.config.ts"
   },
   "keywords": [
     "security",
