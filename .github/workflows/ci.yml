@@ -36,6 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read # needed by upload-sarif on private repositories
       security-events: write
     steps:
       - uses: actions/checkout@v4
@@ -47,8 +48,17 @@ jobs:
       - run: npm run build
       - name: gm test
         run: node bin/gm.js test --format sarif --output gmtest.sarif --fail-on critical
-      - uses: github/codeql-action/upload-sarif@v3
+      - name: Keep the SARIF report as a build artifact
         if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gmtest-sarif
+          path: gmtest.sarif
+      - name: Upload to GitHub code scanning
+        if: always()
+        # Private repos need GitHub Code Security for code scanning; don't fail CI without it.
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: gmtest.sarif
           category: gmtest
