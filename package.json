@@ -1,0 +1,71 @@
+{
+  "name": "gmtest",
+  "version": "0.1.0",
+  "description": "Zero-AI, local-first application security testing toolkit for JavaScript and TypeScript projects. Run `gm test`.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "gm": "bin/gm.js",
+    "gmtest": "bin/gm.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "default": "./dist/runtime/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "security",
+    "sast",
+    "static-analysis",
+    "taint-analysis",
+    "vulnerability-scanner",
+    "secrets",
+    "sarif",
+    "cli"
+  ],
+  "dependencies": {
+    "commander": "15.1.0",
+    "picomatch": "4.0.7",
+    "typescript": "5.9.3",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.11",
+    "@types/picomatch": "4.0.3",
+    "eslint": "10.16.0",
+    "prettier": "3.10.2",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

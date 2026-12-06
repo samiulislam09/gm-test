@@ -1,0 +1,1 @@
+{ "name": "express-vulnerable", "version": "1.0.0", "dependencies": { "express": "^4.19.2", "mysql2": "^3.9.0", "mongoose": "^8.0.0" } }

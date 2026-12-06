@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+/**
+ * gmtest launcher for the `gm` executable.
+ *
+ * Version resolution (documented in docs/installation.md):
+ *   1. If the current working directory is inside a project that has gmtest
+ *      installed locally (node_modules/gmtest), that installation runs —
+ *      even when the user invoked a global `gm`. The project's pinned version
+ *      always wins, like eslint/jest/prettier.
+ *   2. Otherwise the installation that owns this file runs.
+ *   3. `--no-local` or GMTEST_NO_LOCAL=1 disables step 1.
+ * The launcher never falls back silently: if the local installation is broken
+ * it reports an error instead of running a different version.
+ */
+import { existsSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const MIN_NODE = [22, 12];
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < MIN_NODE[0] || (major === MIN_NODE[0] && minor < MIN_NODE[1])) {
+  console.error(`gm: gmtest requires Node.js >= ${MIN_NODE.join('.')} (found ${process.versions.node}).`);
+  process.exit(2);
+}
+
+const selfRoot = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
+let argv = process.argv.slice(2);
+const localDisabled = argv.includes('--no-local') || process.env.GMTEST_NO_LOCAL === '1';
+argv = argv.filter((a) => a !== '--no-local');
+
+function findLocalInstall(start) {
+  let dir = path.resolve(start);
+  for (;;) {
+    const candidate = path.join(dir, 'node_modules', 'gmtest');
+    if (existsSync(path.join(candidate, 'package.json'))) {
+      try {
+        return realpathSync(candidate);
+      } catch {
+        return candidate;
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+let runningFrom = selfRoot;
+let delegated = false;
+if (!localDisabled && process.env.GMTEST_LAUNCHED !== '1') {
+  const local = findLocalInstall(process.cwd());
+  if (local && local !== selfRoot) {
+    runningFrom = local;
+    delegated = true;
+  }
+}
+
+const entry = path.join(runningFrom, 'dist', 'cli', 'main.js');
+if (!existsSync(entry)) {
+  console.error(
+    delegated
+      ? `gm: the project-local gmtest at ${runningFrom} is incomplete (missing dist/cli/main.js).\n` +
+          `    Reinstall it (npm install -D gmtest) or run with --no-local to use ${selfRoot}.`
+      : `gm: gmtest installation at ${runningFrom} is incomplete (missing dist/cli/main.js). Reinstall gmtest.`,
+  );
+  process.exit(2);
+}
+
+process.env.GMTEST_LAUNCHED = '1';
+const { run } = await import(pathToFileURL(entry).href);
+const code = await run(argv, {
+  launcher: { invokedFrom: selfRoot, runningFrom, delegated, localDisabled },
+});
+process.exitCode = code;

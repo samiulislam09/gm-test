@@ -1,0 +1,6 @@
+node_modules/
+dist/
+coverage/
+.gmtest/
+*.tgz
+.DS_Store
