@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "description": "Zero-AI, local-first application security testing toolkit for JavaScript and TypeScript projects. Run `gm test`.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/samiulislam09/gm-test.git"
+  },
+  "homepage": "https://github.com/samiulislam09/gm-test#readme",
+  "bugs": {
+    "url": "https://github.com/samiulislam09/gm-test/issues"
+  },
   "type": "module",
   "bin": {
     "gm": "bin/gm.js",
