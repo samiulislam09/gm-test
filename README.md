@@ -120,7 +120,7 @@ medium/high confidence; `--strict` counts all) or
 Full reference: [CLI](docs/cli.md) · [configuration](docs/configuration.md) ·
 [reports](docs/reporting.md) · [coverage](docs/coverage.md) ·
 [architecture](docs/architecture.md) · [limitations](docs/limitations.md) ·
-[troubleshooting](docs/troubleshooting.md) · [custom rules](docs/custom-rules.md) · [benchmarks](docs/benchmarks.md) · [engineering audit & roadmap](docs/audit-2026-12.md).
+[troubleshooting](docs/troubleshooting.md) · [custom rules](docs/custom-rules.md) · [benchmarks](docs/benchmarks.md) · [accuracy](docs/accuracy.md) · [engineering audit & roadmap](docs/audit-2026-12.md).
 
 ## Custom rules
 

@@ -18,6 +18,12 @@ All notable changes to this project are documented here. The format follows
   `gm rules --test` runs their embedded vulnerable/safe examples. See docs/custom-rules.md.
 - Library models: pg-format (specifier-aware), sqlstring/mysql `format()`, sprintf-js,
   format-util and lodash/underscore string/array helpers propagate taint precisely.
+- `js/angular-bypass-security-trust`: Angular `DomSanitizer.bypassSecurityTrust*()` with a
+  non-constant value (medium; pattern rule).
+- NoSQL injection sinks for Mongo-compatible clients (MarsDB, NeDB, mongojs, monk) and
+  the legacy `update()`/`remove()`/`count()`/`findAndModify()` collection API.
+- Accuracy benchmark (`npm run accuracy`, docs/accuracy.md): labelled corpus in
+  fixtures/accuracy and recall on OWASP Juice Shop's vulnerability annotations.
 - `js/ldap-injection` (CWE-90): untrusted input in ldapjs/ldapts search filters and DNs.
 - `js/unsafe-deserialization` (CWE-502): node-serialize/serialize-to-js/funcster, js-yaml 3.x
   `load()`/`loadAll()` without a safe schema, and `unsafeLoad()`.
