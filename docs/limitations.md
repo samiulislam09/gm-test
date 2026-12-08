@@ -22,7 +22,15 @@ are scanned for secrets only and lower the coverage percentage.
 
 - **Unknown library functions do not propagate taint.** `const x = lib.transform(req.query.q)`
   is not tainted unless `transform` is a known propagator or a project function.
-  This keeps false positives low at the cost of missing some flows.
+  This keeps false positives low at the cost of missing some flows. Modeled
+  libraries: `util.format`, sprintf-js, format-util, pg-format (per specifier:
+  `%s` raw, `%L`/`%I` escaped), sqlstring/mysql `format()` (values escaped, SQL
+  string raw), lodash/underscore string and array helpers, `path`, `url`,
+  `querystring`/`qs`.
+- **Command-line arguments** (`process.argv`) are only reported when they reach
+  an execution sink (command, code, SQL, template, deserialization, custom
+  rules). Paths, URLs and output built from arguments are how CLIs and build
+  scripts work: whoever passes the arguments already controls the process.
 - **No modeling of persisted data**: stored XSS / second-order injection
   (data written to a database, read back later) is not detected.
 - **Dynamic dispatch**: calls through computed properties, `call`/`apply`,

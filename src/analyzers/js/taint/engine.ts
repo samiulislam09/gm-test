@@ -56,7 +56,10 @@ import {
   SINKS,
   VALIDATION_SANITIZES,
   VALIDATOR_FN,
+  formatModel,
+  isCopyMergeCall,
   isPropagatorCall,
+  type FormatModel,
   isValidationCall,
   type SinkKind,
   type SanitizerSpec,
@@ -1582,10 +1585,11 @@ export class TaintEngine {
         }
       }
       this.checkSinks(call, c, argTs, env, ctx);
-      if (method && MASS_ASSIGNMENT_METHODS.has(method))
+      const copyMerge = isCopyMergeCall(c);
+      if (method && MASS_ASSIGNMENT_METHODS.has(method) && !copyMerge)
         this.checkMassAssignment(call, argTs, env, ctx, `${c.chain.join('.')}()`);
-      if (c.chain.join('.') === 'Object.assign' && call.arguments[0]) {
-        // Object.assign(target, ...sources) mutates target: it now carries the sources' taint.
+      if (copyMerge && call.arguments[0]) {
+        // Object.assign / _.merge(target, ...sources) mutate target: it now carries the sources' taint.
         const added = argTs
           .slice(1)
           .reduce<Taint | undefined>((acc, t) => union(acc, t && derived(t)), undefined);
@@ -1593,13 +1597,17 @@ export class TaintEngine {
         const sym = root && this.symbolOf(root);
         if (added && sym) env.set(sym, added, false);
       }
-      if (
-        c.chain.join('.') === 'Object.assign' ||
-        (c.module === 'lodash' && ['merge', 'assign', 'extend'].includes(c.path.join('.')))
-      ) {
+      if (copyMerge) {
         const target = call.arguments[0] && skipOuter(call.arguments[0]);
-        if (target && !(ts.isObjectLiteralExpression(target) && target.properties.length === 0)) {
+        const freshTarget =
+          !!target && ts.isObjectLiteralExpression(target) && target.properties.length === 0;
+        // Copying into an existing object (an entity, a model instance) assigns its fields.
+        if (target && !freshTarget)
           this.checkMassAssignment(call, [undefined, ...argTs.slice(1)], env, ctx, `${c.chain.join('.')}()`);
+        // Copying into a fresh object is a copy: it keeps "whole request body" for later sinks.
+        if (freshTarget) {
+          const copied = argTs.slice(1).reduce<Taint | undefined>((acc, t) => union(acc, t), undefined);
+          if (copied) return { ...copied, shape: undefined };
         }
       }
       if (
@@ -1619,6 +1627,9 @@ export class TaintEngine {
         this.checkIdor(call, c, env, ctx);
       }
     }
+
+    const fmt = c && formatModel(c);
+    if (fmt) return this.evalFormat(call, fmt, argTs, ctx);
 
     // Project functions: inter-procedural summaries.
     const fn = this.resolveFunction(call.expression);
@@ -1723,6 +1734,51 @@ export class TaintEngine {
       );
     }
     return undefined;
+  }
+
+  /**
+   * Result taint of a formatting call. Each argument's taint is included as its
+   * specifier inserts it: raw (`%s`, printf) or escaped for SQL (pg-format `%L`/`%I`,
+   * sqlstring values). The format string's own taint always flows through.
+   */
+  private evalFormat(
+    call: ts.CallExpression,
+    model: FormatModel,
+    argTs: Array<Taint | undefined>,
+    ctx: RunCtx,
+  ): Taint | undefined {
+    const escaped = (t: Taint | undefined, how: string): Taint | undefined =>
+      t && {
+        ...derived(t),
+        sanitized: new Set([...t.sanitized, 'sql']),
+        steps: trimSteps([...t.steps, this.step(call, ctx.fctx, 'sanitizer', `escaped for SQL by ${how}`)]),
+      };
+    const raw = (t: Taint | undefined) => t && derived(t);
+    let result = raw(argTs[0]);
+    const rest = argTs.slice(1);
+    if (model === 'printf' || model === 'printf-array') {
+      for (const t of rest) result = union(result, raw(t));
+      return result;
+    }
+    if (model === 'sql-values') {
+      for (const t of rest) result = union(result, escaped(t, 'format() placeholders'));
+      return result;
+    }
+    // pg-format: map specifiers to arguments when the format string is known.
+    const fmt = call.arguments[0] && this.constantString(skipOuter(call.arguments[0]));
+    if (fmt === undefined) {
+      for (const t of rest) result = union(result, raw(t));
+      return result;
+    }
+    const argFor = (i: number) => (model === 'pg-array' ? rest[0] : rest[i]);
+    let next = 0;
+    for (const m of fmt.matchAll(/%(?:(\d+)\$)?([sILQ%])/g)) {
+      if (m[2] === '%') continue;
+      const i = m[1] ? Number(m[1]) - 1 : next++;
+      const t = argFor(i);
+      result = union(result, m[2] === 's' ? raw(t) : escaped(t, `pg-format %${m[2]}`));
+    }
+    return result;
   }
 
   /** In a summary: `cb(x)` where `cb` is a parameter of the summarized function and `x` is tainted. */

@@ -211,6 +211,7 @@ export const javascriptAnalyzer: Analyzer = {
           }
           for (const hit of hits) {
             if (!ruleActive(hit.rule.id)) continue;
+            if (isCliNonExecution(hit)) continue;
             if (hit.kind === 'idor' && !idorPlausible(hit)) continue;
             findings.push(hitToFinding(hit, testFile));
           }
@@ -267,6 +268,23 @@ function cap(s: Severity, max: Severity): Severity {
   return atLeast(s, max) ? max : s;
 }
 
+/** Sinks where a command-line argument can still cross a trust boundary (the script is run by other programs). */
+const CLI_EXECUTION_KINDS = new Set(['command', 'code', 'sql', 'template', 'deserialization']);
+
+/**
+ * Whoever passes command-line arguments already controls the process: paths, URLs and output
+ * built from argv are how CLIs and build scripts normally work, so those flows are not reported.
+ */
+function isCliNonExecution(hit: SinkHit): boolean {
+  const o = hit.taint.origin;
+  return (
+    o.type === 'source' &&
+    o.kind === 'cli' &&
+    !CLI_EXECUTION_KINDS.has(hit.kind) &&
+    !hit.kind.startsWith('custom:')
+  );
+}
+
 function hitToFinding(hit: SinkHit, testFile: boolean): Finding {
   const origin = hit.taint.origin;
   const sourceLabel = origin.label;
@@ -275,12 +293,9 @@ function hitToFinding(hit: SinkHit, testFile: boolean): Finding {
   const notes: string[] = [];
 
   if (origin.type === 'source' && origin.kind === 'cli') {
-    // Whoever passes CLI arguments already controls the process. Paths/URLs from argv are how
-    // CLIs normally work; only execution sinks stay notable (scripts invoked by other programs).
-    const execution =
-      hit.kind === 'command' || hit.kind === 'code' || hit.kind === 'sql' || hit.kind === 'template';
-    severity = cap(severity, execution ? 'medium' : 'low');
-    if (!execution) confidence = 'low';
+    // Only execution sinks reach this point (see isCliNonExecution); they matter when the script is
+    // invoked by another program with data it does not control.
+    severity = cap(severity, 'medium');
     notes.push(
       'The source is a command-line argument, which is usually controlled by the person running the program.',
     );

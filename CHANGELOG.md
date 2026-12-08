@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   that run on the taint engine (sink, argument/property focus, sanitizers) and
   call rules with argument and option conditions; `gm rules` lists them and
   `gm rules --test` runs their embedded vulnerable/safe examples. See docs/custom-rules.md.
+- Library models: pg-format (specifier-aware), sqlstring/mysql `format()`, sprintf-js,
+  format-util and lodash/underscore string/array helpers propagate taint precisely.
 - `js/ldap-injection` (CWE-90): untrusted input in ldapjs/ldapts search filters and DNs.
 - `js/unsafe-deserialization` (CWE-502): node-serialize/serialize-to-js/funcster, js-yaml 3.x
   `load()`/`loadAll()` without a safe schema, and `unsafeLoad()`.
@@ -44,6 +46,14 @@ All notable changes to this project are documented here. The format follows
   suppressions that referenced `js/code-injection` for these calls.
 
 ### Fixed
+
+- pg-format `format()` was treated as a SQL sanitizer, but `%s` inserts input raw;
+  only `%L`/`%I` escape. sqlstring/mysql `format()` also hid taint in the SQL string itself.
+- `User.create(Object.assign({}, req.body))` was not reported as mass assignment
+  (copies into a fresh object now keep the whole request body), and
+  `res.json(_.merge({}, req.body))` was wrongly reported as mass assignment.
+- Build scripts and CLIs: flows from `process.argv` into paths, URLs or output are no
+  longer reported (they were low/low noise); execution sinks still are.
 
 - Object literals are tracked per property: `const o = { a: input, b: 'ls' }; exec(o.b)`
   was reported as command injection.

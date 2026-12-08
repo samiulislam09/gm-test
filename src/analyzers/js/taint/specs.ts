@@ -214,11 +214,100 @@ export function isPropagatorCall(c: ResolvedCallee): boolean {
       'posix',
       'win32',
     ].some((n) => c.path.includes(n));
-  if (c.module === 'util') return last === 'format';
+  if (lodashFunction(c) && LODASH_PROPAGATING.has(lodashFunction(c)!)) return true;
   if (c.module === 'url') return last === 'parse' || last === 'resolve' || last === 'format';
   if (c.module === 'querystring' || c.module === 'qs') return last === 'parse' || last === 'stringify';
   return false;
 }
+
+/**
+ * String formatting functions whose result is built from their arguments:
+ * - `pg`: pg-format `format(fmt, ...args)` — `%s` raw, `%L`/`%I` escaped for SQL (`withArray`: args in an array)
+ * - `sql-values`: sqlstring/mysql `format(sql, values)` — values escaped for SQL, `sql` itself raw
+ * - `printf`: util.format, sprintf-js, format-util — every argument inserted raw (`vsprintf`: args in an array)
+ */
+export type FormatModel = 'pg' | 'pg-array' | 'sql-values' | 'printf' | 'printf-array';
+
+export function formatModel(c: ResolvedCallee): FormatModel | undefined {
+  const p = c.path.join('.');
+  if (c.module === 'pg-format')
+    return p === '' || p === 'default' ? 'pg' : p === 'withArray' ? 'pg-array' : undefined;
+  if ((c.module === 'sqlstring' || c.module === 'mysql' || c.module === 'mysql2') && p === 'format')
+    return 'sql-values';
+  if (
+    !c.module &&
+    c.chain.length === 2 &&
+    c.chain[1] === 'format' &&
+    /conn|connection|pool|mysql|sqlstring/i.test(c.chain[0] ?? '')
+  )
+    return 'sql-values';
+  if (c.module === 'util' && p === 'format') return 'printf';
+  if (c.module === 'sprintf-js')
+    return p === 'sprintf' ? 'printf' : p === 'vsprintf' ? 'printf-array' : undefined;
+  if (c.module === 'format-util' && (p === '' || p === 'default')) return 'printf';
+  return undefined;
+}
+
+/** lodash/underscore function name for `_.trim(…)`, `import { trim } from 'lodash'` or `import trim from 'lodash/trim'`. */
+function lodashFunction(c: ResolvedCallee): string | undefined {
+  if (!c.module) return undefined;
+  if (['lodash', 'lodash-es', 'underscore'].includes(c.module))
+    return c.path.length === 1 ? c.path[0] : undefined;
+  const m = /^lodash(?:-es)?[/.]([a-zA-Z]+)$/.exec(c.module);
+  return m && (c.path.length === 0 || c.path[0] === 'default') ? m[1] : undefined;
+}
+
+/** lodash/underscore functions that copy properties from sources into the first argument. */
+const LODASH_COPY = new Set([
+  'merge',
+  'mergeWith',
+  'assign',
+  'assignIn',
+  'extend',
+  'defaults',
+  'defaultsDeep',
+]);
+
+/** `Object.assign(target, …sources)` or a lodash/underscore property copy into `target`. */
+export function isCopyMergeCall(c: ResolvedCallee): boolean {
+  if (!c.module && c.chain.join('.') === 'Object.assign') return true;
+  const fn = lodashFunction(c);
+  return !!fn && LODASH_COPY.has(fn);
+}
+
+/** lodash functions whose result contains (parts of) their input. */
+const LODASH_PROPAGATING = new Set([
+  'trim',
+  'trimStart',
+  'trimEnd',
+  'toLower',
+  'toUpper',
+  'lowerFirst',
+  'upperFirst',
+  'capitalize',
+  'pad',
+  'padStart',
+  'padEnd',
+  'repeat',
+  'replace',
+  'split',
+  'join',
+  'concat',
+  'toString',
+  'truncate',
+  'flatten',
+  'flattenDeep',
+  'compact',
+  'uniq',
+  'castArray',
+  'defaultTo',
+  'head',
+  'first',
+  'last',
+  'nth',
+  'values',
+  'toArray',
+]);
 
 // ---------------------------------------------------------------------------
 // Sanitizers & validators
@@ -324,12 +413,14 @@ export const SANITIZERS: SanitizerSpec[] = [
     label: 'SQL escaping',
     kinds: ['sql'],
     match: (c) =>
-      lastIs('escape', 'escapeId', 'escapeLiteral', 'escapeIdentifier', 'format')(c) &&
-      (c.module === 'mysql' ||
-        c.module === 'mysql2' ||
-        c.module === 'sqlstring' ||
-        c.module === 'pg-format' ||
-        /conn|connection|pool|client|db|mysql|sqlstring/i.test(c.chain[0] ?? '')),
+      // format() is not a sanitizer: see formatModel() (pg-format's %s inserts input raw).
+      (c.module === 'pg-format' && ['literal', 'ident'].includes(c.path.join('.'))) ||
+      (lastIs('escape', 'escapeId', 'escapeLiteral', 'escapeIdentifier')(c) &&
+        (c.module === 'mysql' ||
+          c.module === 'mysql2' ||
+          c.module === 'sqlstring' ||
+          c.module === 'pg-format' ||
+          /conn|connection|pool|client|db|mysql|sqlstring/i.test(c.chain[0] ?? ''))),
   },
   {
     label: 'shell quoting',
