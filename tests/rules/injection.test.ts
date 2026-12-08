@@ -282,3 +282,14 @@ describe('js/template-injection and js/regex-injection', () => {
     expect(neg).toHaveLength(0);
   });
 });
+
+describe('js/nosql-injection with Mongo-compatible clients', () => {
+  it('marsdb collections are NoSQL sinks', async () => {
+    const f = await findingsFor(
+      'js/nosql-injection',
+      `import express from 'express';\nimport * as MarsDB from 'marsdb';\nconst app = express();\nconst reviews = new MarsDB.Collection('posts');\napp.patch('/r', (req, res) => { reviews.update({ _id: req.body.id }, { $set: { message: req.body.message } }, { multi: true }); res.end(); });`,
+      { dependencies: { express: '^4.19.2', marsdb: '^0.6.11' } },
+    );
+    expect(f).toHaveLength(1);
+  });
+});

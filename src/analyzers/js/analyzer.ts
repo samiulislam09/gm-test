@@ -23,6 +23,8 @@ import {
   type SinkHit,
 } from './taint/engine.js';
 
+const MONGO_COMPATIBLE = ['mongodb', 'marsdb', 'nedb', '@seald-io/nedb', 'mongojs', 'monk'];
+
 /** Upper bound on whole-program taint passes (see request attribute discovery). */
 const MAX_TAINT_PASSES = 3;
 
@@ -43,7 +45,8 @@ export const javascriptAnalyzer: Analyzer = {
   async run(ctx: AnalyzerContext): Promise<Finding[]> {
     const jsFiles = ctx.files.filter((f) => f.kind === 'javascript' || f.kind === 'typescript');
     const frameworks = new Set(ctx.project.frameworks);
-    if ('mongodb' in ctx.project.dependencies) frameworks.add('mongodb');
+    // Clients with the MongoDB query API (operators like $ne/$gt/$where are interpreted).
+    if (MONGO_COMPATIBLE.some((d) => d in ctx.project.dependencies)) frameworks.add('mongodb');
     if ('ldapjs' in ctx.project.dependencies || 'ldapts' in ctx.project.dependencies) frameworks.add('ldap');
     const taintEnabled = ctx.config.analysis.taintAnalysis;
 

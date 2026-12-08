@@ -643,6 +643,11 @@ const NOSQL_METHODS = new Set([
   'exists',
   'distinct',
   'aggregate',
+  // Legacy collection API (MongoDB driver < 4, MarsDB, NeDB, mongojs, monk)
+  'update',
+  'remove',
+  'count',
+  'findAndModify',
 ]);
 
 const HTTP_CLIENT_METHODS = new Set([

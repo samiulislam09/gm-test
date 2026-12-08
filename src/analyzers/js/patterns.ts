@@ -200,6 +200,17 @@ export function runPatternChecks(ctx: PatternContext): PatternReport[] {
     const args = call.arguments ?? ts.factory.createNodeArray<ts.Expression>();
     const path = c.path.join('.');
     const last = c.chain[c.chain.length - 1] ?? '';
+
+    // --- Angular DomSanitizer bypass with a dynamic value ---
+    if (ANGULAR_BYPASS.has(last) && c.chain.length >= 2 && args[0]) {
+      const a = skipOuter(args[0]);
+      if (stringValue(a) === undefined && !ts.isNoSubstitutionTemplateLiteral(a))
+        report({
+          rule: R.angularBypassSecurityTrust,
+          node: call,
+          message: `${last}() disables Angular's sanitization for a value that is not a constant.`,
+        });
+    }
     const isCrypto = c.module === 'crypto';
 
     // --- hashing ---
@@ -867,6 +878,14 @@ export function runPatternChecks(ctx: PatternContext): PatternReport[] {
   if (NEXT_CONFIG_FILE.test(sf.fileName.replace(/\\/g, '/'))) out.push(...checkNextConfig(sf));
   return out;
 }
+
+const ANGULAR_BYPASS = new Set([
+  'bypassSecurityTrustHtml',
+  'bypassSecurityTrustScript',
+  'bypassSecurityTrustStyle',
+  'bypassSecurityTrustUrl',
+  'bypassSecurityTrustResourceUrl',
+]);
 
 const NEXT_CONFIG_FILE = /(^|\/)next\.config\.(js|mjs|cjs|ts|mts)$/;
 

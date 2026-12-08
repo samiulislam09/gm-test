@@ -303,3 +303,27 @@ describe('js/path-traversal', () => {
     expect(f).toHaveLength(1);
   });
 });
+
+describe('js/angular-bypass-security-trust', () => {
+  const rule = 'js/angular-bypass-security-trust';
+  it('flags bypassSecurityTrust* with non-literal values, in any project layout', async () => {
+    const f = await findingsFor(
+      rule,
+      [
+        `import { DomSanitizer } from '@angular/platform-browser';`,
+        `export class SearchResult {`,
+        `  constructor(private sanitizer: DomSanitizer) {}`,
+        `  show(q: string, rows: Array<{ description: string }>) {`,
+        `    const html = this.sanitizer.bypassSecurityTrustHtml(q);`,
+        `    for (const r of rows) (r as any).safe = this.sanitizer.bypassSecurityTrustHtml(r.description);`,
+        `    const url = this.sanitizer.bypassSecurityTrustResourceUrl('https://www.youtube.com/embed/x');`,
+        `    return [html, url];`,
+        `  }`,
+        `}`,
+      ].join('\n'),
+      { file: 'frontend/src/app/search.component.ts' },
+    );
+    expect(f.map((x) => x.location.line)).toEqual([5, 6]);
+    expect(f[0]).toMatchObject({ severity: 'medium', confidence: 'medium' });
+  });
+});

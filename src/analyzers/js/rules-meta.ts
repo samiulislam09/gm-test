@@ -614,6 +614,27 @@ export const PATTERN_RULES = {
       'https://cwe.mitre.org/data/definitions/922.html',
     ],
   ),
+  angularBypassSecurityTrust: r(
+    'js/angular-bypass-security-trust',
+    'xss',
+    'medium',
+    'medium',
+    'Angular sanitization bypassed for a dynamic value',
+    "`DomSanitizer.bypassSecurityTrust*()` marks a value as safe, turning off Angular's built-in XSS protection for it. " +
+      'With a value that is not a constant — query parameters, API data, user content — this is a cross-site scripting sink.',
+    ['CWE-79'],
+    [A03],
+    'Let Angular sanitize the value (bind with `[innerHTML]` without bypassing, which strips scripts), sanitize it with ' +
+      'DOMPurify before bypassing, or only bypass constants.',
+    [
+      'https://angular.dev/best-practices/security#bypass-security-apis',
+      'https://cwe.mitre.org/data/definitions/79.html',
+    ],
+    {
+      falsePositiveNotes:
+        'Pattern rule without data-flow evidence: values that are already sanitized or come from trusted configuration are also reported.',
+    },
+  ),
   nextSourceMaps: r(
     'next/production-browser-source-maps',
     'frontend',
