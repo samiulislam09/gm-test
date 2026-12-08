@@ -65,7 +65,7 @@ export function scanTextForSecrets(text: string, opts: ScanTextOptions): Finding
       }
     }
 
-    if (!opts.isRuleEnabled(GENERIC_SECRET_RULE.id)) continue;
+    if (!opts.isRuleEnabled(GENERIC_SECRET_RULE.id) || LOCALE_FILE.test(opts.relPath)) continue;
     GENERIC_ASSIGNMENT.lastIndex = 0;
     for (const m of line.matchAll(GENERIC_ASSIGNMENT)) {
       const key = m[1]!;
@@ -104,9 +104,28 @@ function looksLikeCredential(value: string): boolean {
   if (/^[A-Z][A-Z0-9_]+$/.test(value)) return false; // env var name / constant name
   if (/^\w+\(.*\)$/.test(value) || /^[\w$]+(\.[\w$]+)+$/.test(value)) return false; // call / member expression
   if (/\s/.test(value)) return false;
+  if (isWordLike(value)) return false;
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(value)).length;
   return shannonEntropy(value) >= 3 && classes >= 2;
 }
+
+/**
+ * Identifiers and natural-language text: letters only, split into parts by
+ * separators and case changes, every part a plausible word (2+ letters with a
+ * vowel, or a non-Latin script). `didAddTokenFromList`, `admin::transfer-token`,
+ * `Salasana` are words; `xQvTzRmLpWnK` breaks into vowel-less fragments.
+ */
+function isWordLike(value: string): boolean {
+  if (!/^[\p{L}]+(?:(?:[-_.]|::?)[\p{L}]+)*$/u.test(value)) return false;
+  const parts = value
+    .split(/[-_.:]+/)
+    .flatMap((p) => p.split(/(?<=\p{Ll})(?=\p{Lu})/u))
+    .filter(Boolean);
+  return parts.every((p) => /\P{ASCII}/u.test(p) || (p.length >= 2 && /[aeiouy]/i.test(p)));
+}
+
+/** Locale/translation catalogs: keys mention "password"/"token", values are UI text. */
+const LOCALE_FILE = /(^|\/)(locales?|translations?|i18n|lang|languages)\/.*\.json$/i;
 
 export const secretsAnalyzer: Analyzer = {
   id: ANALYZER_ID,

@@ -47,6 +47,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `secrets/hardcoded-credential` false positives on identifiers and UI text
+  (`createToken: 'didAddTokenFromList'`, translated "Password" labels) and in
+  locale/translation JSON files; provider-specific secret patterns still run there.
+
 - `js/open-redirect` false positive on same-site paths with a fixed first segment
   (`res.redirect('/pet/' + id)`); `'/' + input` is still reported.
 
