@@ -1398,6 +1398,22 @@ export class TaintEngine {
   private fixedOrigin(expr: ts.Expression, t: Taint, ctx: RunCtx): Taint {
     if (t.sanitized.has('ssrf') && t.sanitized.has('redirect')) return t;
     const prefix = this.constantPrefix(expr);
+    // '/pet/' + id: a path-absolute reference with a fixed first character after '/'
+    // always resolves on the current origin (unlike '/' + input → '//evil.example').
+    if (!t.sanitized.has('redirect') && SAME_SITE_PATH.test(prefix))
+      return {
+        ...t,
+        sanitized: new Set([...t.sanitized, 'redirect']),
+        steps: trimSteps([
+          ...t.steps,
+          this.step(
+            expr,
+            ctx.fctx,
+            'sanitizer',
+            `redirect target fixed to this site by \`${prefix.slice(0, 40)}\` (redirect)`,
+          ),
+        ]),
+      };
     if (!FIXED_ORIGIN.test(prefix)) return t;
     const origin = /^[^:]+:\/\/[^/?#\\]+/.exec(prefix)?.[0] ?? prefix;
     return {
@@ -2259,6 +2275,9 @@ const ALL_KINDS: SinkKind[] = [
  * authority may not contain `@` (userinfo tricks) or `\\` (treated as `/` by URL
  * parsers, so it is accepted as a delimiter, not as part of the host).
  */
+/** `/x…`: a path on the current origin. A second `/` or `\\` would make it protocol-relative. */
+const SAME_SITE_PATH = /^\/[^/\\\s]/;
+
 const FIXED_ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\\@\s]+[/?#\\]/i;
 
 /** The class whose `this` is in scope at `node` (arrow functions inherit `this`; other functions do not). */

@@ -47,6 +47,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `js/open-redirect` false positive on same-site paths with a fixed first segment
+  (`res.redirect('/pet/' + id)`); `'/' + input` is still reported.
+
 - pg-format `format()` was treated as a SQL sanitizer, but `%s` inserts input raw;
   only `%L`/`%I` escape. sqlstring/mysql `format()` also hid taint in the SQL string itself.
 - `User.create(Object.assign({}, req.body))` was not reported as mass assignment

@@ -199,6 +199,21 @@ describe('js/ssrf', () => {
 
 describe('js/open-redirect', () => {
   const rule = 'js/open-redirect';
+  it('accepts same-site paths with a fixed first segment, not a bare leading slash', async () => {
+    const f = await findingsFor(
+      rule,
+      app(
+        [
+          `app.get('/a', (req, res) => res.redirect('/pet/' + req.params.id));`,
+          `app.get('/b', (req, res) => res.redirect(\`/users/\${req.query.id}/edit\`));`,
+          `app.get('/c', (req, res) => res.redirect('/' + req.query.p));`,
+          `app.get('/d', (req, res) => res.redirect('//' + req.query.host + '/x'));`,
+        ].join('\n'),
+      ),
+      { dependencies: EXPRESS },
+    );
+    expect(f.map((x) => x.location.line).sort()).toEqual([6, 7]);
+  });
   it('accepts redirects to a fixed absolute origin', async () => {
     expect(
       await findingsFor(
