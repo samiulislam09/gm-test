@@ -14,7 +14,10 @@ import { collectImports, lineSnippet, location, snippet } from './ast.js';
 import { collectFacts, emptyFacts, patternEvidence, runPatternChecks } from './patterns.js';
 import { buildProgram } from './program.js';
 import { JS_RULES, PATTERN_RULES, TAINT_RULES } from './rules-meta.js';
-import { AnalysisTimeoutError, TaintEngine, type SinkHit } from './taint/engine.js';
+import { AnalysisTimeoutError, TaintEngine, type SinkHit, type Taint } from './taint/engine.js';
+
+/** Upper bound on whole-program taint passes (see request attribute discovery). */
+const MAX_TAINT_PASSES = 3;
 
 const ANALYZER_ID = 'javascript';
 const TAINT_RULE_IDS = new Set<string>([
@@ -87,7 +90,7 @@ export const javascriptAnalyzer: Analyzer = {
     const relOf = (sf: ts.SourceFile) => byAbs.get(normalizeAbs(sf.fileName))?.relPath;
     ctx.logger.verbose(`javascript: built program for ${jsFiles.length} files in ${Date.now() - started} ms`);
 
-    const engine = new TaintEngine({ program: build.program, relPath: relOf, frameworks });
+    const engineOptions = { program: build.program, relPath: relOf, frameworks };
     const isTest = picomatch(ctx.config.scan.testPaths, { dot: true });
 
     const facts = emptyFacts();
@@ -100,6 +103,39 @@ export const javascriptAnalyzer: Analyzer = {
         collectFacts(sf, collectImports(sf), facts);
       } catch {
         // Facts are best-effort; per-file analysis records failures below.
+      }
+    }
+
+    // Taint analysis runs over the whole program first. A pass can discover request
+    // attributes set by middleware from untrusted data (`req.tenant = req.headers[…]`);
+    // reads of those attributes elsewhere are only tainted in a later pass, so the
+    // analysis repeats (bounded) until no new attributes appear.
+    const taintResults = new Map<DiscoveredFile, SinkHit[] | Error>();
+    if (taintEnabled) {
+      let attributes = new Map<string, Taint>();
+      for (let pass = 1; pass <= MAX_TAINT_PASSES; pass++) {
+        const engine = new TaintEngine({ ...engineOptions, requestAttributes: attributes });
+        taintResults.clear();
+        let n = 0;
+        for (const file of jsFiles) {
+          throwIfAborted(ctx.signal);
+          if (++n % 20 === 0) await new Promise((r) => setImmediate(r));
+          const sf = sources.get(file);
+          if (!sf) continue;
+          try {
+            taintResults.set(file, engine.analyzeFile(sf, ctx.config.analysis.fileTimeoutMs));
+          } catch (err) {
+            taintResults.set(file, err instanceof Error ? err : new Error(String(err)));
+          }
+        }
+        const found = engine.requestAttributes();
+        if (found.size === attributes.size) break;
+        ctx.logger.verbose(
+          `javascript: taint pass ${pass} found request attributes set from untrusted data: ${[...found.keys()].filter((k) => !attributes.has(k)).join(', ')}`,
+        );
+        attributes = found;
+        if (pass === MAX_TAINT_PASSES)
+          ctx.logger.verbose('javascript: stopped after the maximum number of taint passes');
       }
     }
 
@@ -136,10 +172,10 @@ export const javascriptAnalyzer: Analyzer = {
         }
         if (taintEnabled) {
           let hits: SinkHit[] = [];
-          try {
-            hits = engine.analyzeFile(sf, ctx.config.analysis.fileTimeoutMs);
-          } catch (err) {
-            if (!(err instanceof AnalysisTimeoutError)) throw err;
+          const result = taintResults.get(file) ?? [];
+          if (Array.isArray(result)) hits = result;
+          else {
+            if (!(result instanceof AnalysisTimeoutError)) throw result;
             outcome = {
               status: 'timed-out',
               reason: `taint analysis exceeded ${ctx.config.analysis.fileTimeoutMs} ms; pattern checks still ran`,

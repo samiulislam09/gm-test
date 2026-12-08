@@ -218,6 +218,12 @@ export interface TaintEngineOptions {
   /** Project-relative path for a source file, or undefined if outside the scan scope. */
   relPath: (sf: ts.SourceFile) => string | undefined;
   frameworks: ReadonlySet<string>;
+  /**
+   * Request properties that some middleware sets from untrusted data
+   * (`req.cmd = req.query.c`), discovered by a previous pass. Reads of these
+   * properties on any request object are tainted.
+   */
+  requestAttributes?: ReadonlyMap<string, Taint>;
 }
 
 export class TaintEngine {
@@ -227,6 +233,7 @@ export class TaintEngine {
   private readonly inProgress = new Set<string>();
   private readonly nodeIds = new WeakMap<ts.Node, number>();
   private readonly recursiveMerge = new Map<ts.ParameterDeclaration, boolean>();
+  private readonly discoveredAttributes = new Map<string, Taint>();
   private nextNodeId = 1;
   private summaryDepth = 0;
   private deadline = Infinity;
@@ -237,6 +244,11 @@ export class TaintEngine {
   }
 
   /** Analyzes every function and top-level statement of one file and returns source→sink hits. */
+  /** Request attributes known to this engine plus those it discovered while analyzing. */
+  requestAttributes(): Map<string, Taint> {
+    return new Map([...(this.opts.requestAttributes ?? []), ...this.discoveredAttributes]);
+  }
+
   analyzeFile(sf: ts.SourceFile, timeoutMs: number): SinkHit[] {
     const fctx = this.fileCtx(sf);
     if (!fctx) return [];
@@ -672,8 +684,20 @@ export class TaintEngine {
       const sym = root && this.symbolOf(root);
       if (!sym) return;
       const current = env.get(sym);
-      // obj.x = v on an object with known fields: update that field precisely.
       const prop = ts.isPropertyAccessExpression(e) ? e.name.text : stringValue(e.argumentExpression);
+      // req.x = untrusted (in middleware or a handler): later reads of req.x anywhere are untrusted.
+      if (current?.shape === 'request' && chain!.length === 2 && prop !== undefined) {
+        if (t && !t.shape && !REQUEST_TAINTED_PROPS.has(prop) && !this.discoveredAttributes.has(prop))
+          this.discoveredAttributes.set(
+            prop,
+            this.withStep(
+              derived(t),
+              this.step(e, ctx.fctx, 'propagation', `stored on the request as \`${chain!.join('.')}\``),
+            ),
+          );
+        return;
+      }
+      // obj.x = v on an object with known fields: update that field precisely.
       if (current?.fields && chain!.length === 2 && prop !== undefined) {
         const fields = new Map(current.fields);
         fields.set(prop, ctx.conditional === 0 ? t : union(current.fields.get(prop), t));
@@ -706,7 +730,13 @@ export class TaintEngine {
     if (!t.shape) return derived(t);
     const tainted = t.shape === 'request' ? REQUEST_TAINTED_PROPS.has(prop) : MESSAGE_TAINTED_PROPS.has(prop);
     const nested = t.shape === 'request' && REQUEST_NESTED_PROPS.has(prop);
-    if (!tainted && !nested) return undefined;
+    if (!tainted && !nested) {
+      const attr = t.shape === 'request' ? this.opts.requestAttributes?.get(prop) : undefined;
+      return (
+        attr &&
+        this.withStep(attr, this.step(node, fctx, 'propagation', `read from the request as \`${prop}\``))
+      );
+    }
     const label = `${t.origin.label}.${prop}`;
     const origin: TaintOrigin = t.origin.type === 'source' ? { ...t.origin, label } : { ...t.origin, label };
     if (nested) return { ...t, origin };
