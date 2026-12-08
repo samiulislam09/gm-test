@@ -43,6 +43,7 @@ export const javascriptAnalyzer: Analyzer = {
     const jsFiles = ctx.files.filter((f) => f.kind === 'javascript' || f.kind === 'typescript');
     const frameworks = new Set(ctx.project.frameworks);
     if ('mongodb' in ctx.project.dependencies) frameworks.add('mongodb');
+    if ('ldapjs' in ctx.project.dependencies || 'ldapts' in ctx.project.dependencies) frameworks.add('ldap');
     const taintEnabled = ctx.config.analysis.taintAnalysis;
 
     for (const rule of JS_RULES) {
@@ -96,7 +97,12 @@ export const javascriptAnalyzer: Analyzer = {
     const relOf = (sf: ts.SourceFile) => byAbs.get(normalizeAbs(sf.fileName))?.relPath;
     ctx.logger.verbose(`javascript: built program for ${jsFiles.length} files in ${Date.now() - started} ms`);
 
-    const engineOptions = { program: build.program, relPath: relOf, frameworks };
+    const engineOptions = {
+      program: build.program,
+      relPath: relOf,
+      frameworks,
+      dependencies: ctx.project.dependencies,
+    };
     const isTest = picomatch(ctx.config.scan.testPaths, { dot: true });
 
     const facts = emptyFacts();

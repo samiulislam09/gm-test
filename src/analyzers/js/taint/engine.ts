@@ -227,6 +227,8 @@ export interface TaintEngineOptions {
   /** Project-relative path for a source file, or undefined if outside the scan scope. */
   relPath: (sf: ts.SourceFile) => string | undefined;
   frameworks: ReadonlySet<string>;
+  /** Declared dependency ranges (root manifest), for version-dependent sinks. */
+  dependencies?: Readonly<Record<string, string>>;
   /** Heap facts discovered by a previous pass (see {@link HeapFacts}). */
   heap?: HeapFacts;
 }
@@ -274,7 +276,10 @@ export class TaintEngine {
       for (const [cls, fields] of src)
         classFields.set(cls, new Map([...(classFields.get(cls) ?? []), ...fields]));
     return {
-      requestAttributes: new Map([...(this.opts.heap?.requestAttributes ?? []), ...this.discoveredAttributes]),
+      requestAttributes: new Map([
+        ...(this.opts.heap?.requestAttributes ?? []),
+        ...this.discoveredAttributes,
+      ]),
       classFields,
     };
   }
@@ -1659,7 +1664,10 @@ export class TaintEngine {
   private recordFieldWrite(node: ts.Node, field: string, t: Taint, ctx: RunCtx): void {
     const cls = enclosingClass(node);
     if (!cls) return;
-    const value = this.withStep(derived(t), this.step(node, ctx.fctx, 'propagation', `stored in field \`this.${field}\``));
+    const value = this.withStep(
+      derived(t),
+      this.step(node, ctx.fctx, 'propagation', `stored in field \`this.${field}\``),
+    );
     if (t.origin.type === 'source') this.discoverField(cls, field, value);
     else if (ctx.fieldWrites && !ctx.fieldWrites.some((w) => w.cls === cls && w.field === field))
       ctx.fieldWrites.push({ cls, field, taint: value });
@@ -1676,7 +1684,10 @@ export class TaintEngine {
   private fieldTaint(expr: ts.PropertyAccessExpression, ctx: RunCtx): Taint | undefined {
     const cls = enclosingClass(expr);
     const t = cls && this.opts.heap?.classFields.get(cls)?.get(expr.name.text);
-    return t && this.withStep(t, this.step(expr, ctx.fctx, 'propagation', `read from field \`this.${expr.name.text}\``));
+    return (
+      t &&
+      this.withStep(t, this.step(expr, ctx.fctx, 'propagation', `read from field \`this.${expr.name.text}\``))
+    );
   }
 
   /** The constructor of a class referenced by `new X(...)`, when it is project code. */
@@ -1689,9 +1700,15 @@ export class TaintEngine {
       return undefined;
     }
     for (const decl of sym.declarations ?? []) {
-      if (!ts.isClassLike(decl) || decl.getSourceFile().isDeclarationFile || !this.fileCtx(decl.getSourceFile()))
+      if (
+        !ts.isClassLike(decl) ||
+        decl.getSourceFile().isDeclarationFile ||
+        !this.fileCtx(decl.getSourceFile())
+      )
         continue;
-      return decl.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && !!m.body);
+      return decl.members.find(
+        (m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && !!m.body,
+      );
     }
     return undefined;
   }
@@ -1777,7 +1794,10 @@ export class TaintEngine {
   ): void {
     const args = call.arguments ?? ts.factory.createNodeArray<ts.Expression>();
     for (const spec of SINKS) {
-      if (!spec.match(c, call, { frameworks: this.opts.frameworks })) continue;
+      if (
+        !spec.match(c, call, { frameworks: this.opts.frameworks, dependencies: this.opts.dependencies ?? {} })
+      )
+        continue;
       const indexes =
         spec.args === 'all'
           ? args.map((_, i) => i)
@@ -1799,7 +1819,15 @@ export class TaintEngine {
         }
         const targets = spec.focus ? spec.focus(arg) : [arg];
         for (const target of targets) {
-          const t = target === arg ? argTs[i] : this.evalExpr(target, env, ctx);
+          const t =
+            target === arg
+              ? argTs[i]
+              : ts.isShorthandPropertyAssignment(target.parent) && target.parent.name === target
+                ? (() => {
+                    const sym = this.symbolOf(target.parent);
+                    return sym ? env.get(sym) : undefined;
+                  })()
+                : this.evalExpr(target, env, ctx);
           if (!t || t.shape || t.sanitized.has(spec.kind)) continue;
           if (this.isNonStringType(target)) continue;
           this.recordHit(
@@ -2154,6 +2182,8 @@ const ALL_KINDS: SinkKind[] = [
   'mass-assignment',
   'idor',
   'prototype-pollution',
+  'ldap',
+  'deserialization',
 ];
 
 /**

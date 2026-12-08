@@ -48,6 +48,13 @@ are scanned for secrets only and lower the coverage percentage.
   and cannot see authorization done in gateways, policies or the data layer.
 - **Security headers / rate limiting** configured in a reverse proxy, CDN or
   API gateway are invisible to static analysis.
+- **js-yaml version** is read from the root `package.json` range. If js-yaml is
+  only a transitive dependency (not declared), `load()` is assumed to be the safe 4.x behavior.
+- **LDAP calls** are recognized by method name on receivers named like a client
+  (`ldap…`, `…client`, `…conn`, `directory`, `ad`); a client stored under another
+  name (`const users = ldap.createClient()`) is not recognized.
+- **Next.js security headers / CSP** are not checked (headers set in
+  `next.config.*` `headers()`, middleware or a proxy are hard to tell apart statically).
 - **Prototype pollution through libraries** (`lodash.merge`, `set-value`,
   `dot-prop`, …) is not reported by the code rule; vulnerable library versions are
   found by the dependency analysis with `--online`. Pollution through

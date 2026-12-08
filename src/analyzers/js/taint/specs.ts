@@ -1,3 +1,4 @@
+import semver from 'semver';
 import ts from 'typescript';
 import type { RuleMeta } from '../../../core/types.js';
 import { TAINT_RULES } from '../rules-meta.js';
@@ -18,7 +19,9 @@ export type SinkKind =
   | 'regex'
   | 'mass-assignment'
   | 'idor'
-  | 'prototype-pollution';
+  | 'prototype-pollution'
+  | 'ldap'
+  | 'deserialization';
 
 export const ALL_SINK_KINDS: readonly SinkKind[] = [
   'sql',
@@ -36,6 +39,8 @@ export const ALL_SINK_KINDS: readonly SinkKind[] = [
   'mass-assignment',
   'idor',
   'prototype-pollution',
+  'ldap',
+  'deserialization',
 ];
 
 /** Category of an untrusted source; affects severity calibration. */
@@ -240,6 +245,14 @@ const HTML_KINDS: SinkKind[] = ['xss-server', 'xss-dom', 'xss-react'];
 
 export const SANITIZERS: SanitizerSpec[] = [
   {
+    label: 'LDAP escaping',
+    kinds: ['ldap'],
+    match: (c) =>
+      /^(escape(Filter(Value)?|Ldap\w*|DN|Dn)|ldapEscape\w*|sanitizeLdap\w*)$/.test(
+        c.chain[c.chain.length - 1] ?? '',
+      ),
+  },
+  {
     label: 'numeric conversion',
     kinds: 'all',
     match: globalIs(
@@ -395,7 +408,51 @@ export interface SinkSpec {
 
 export interface SinkMatchContext {
   frameworks: ReadonlySet<string>;
+  /** Declared dependency ranges from the root manifest. */
+  dependencies: Readonly<Record<string, string>>;
 }
+
+const LDAP_CLIENTS = ['ldapjs', 'ldapts'];
+const usesLdap = (m: SinkMatchContext) => LDAP_CLIENTS.some((d) => d in m.dependencies);
+/** `search`/`bind` are common method names; only receivers named like an LDAP client count. */
+const LDAP_RECEIVER = /(^|\.)(\w*ldap\w*|\w*client|\w*conn(ection)?|directory|ad|dir)$/i;
+const isLdapCall = (c: ResolvedCallee, m: SinkMatchContext, methods: ReadonlySet<string>) =>
+  usesLdap(m) &&
+  c.chain.length >= 2 &&
+  methods.has(c.chain[c.chain.length - 1] ?? '') &&
+  LDAP_RECEIVER.test(c.chain.slice(0, -1).join('.'));
+const SEARCH_ONLY = new Set(['search']);
+const LDAP_DN_METHODS = new Set(['search', 'bind', 'add', 'del', 'modify', 'modifyDN', 'compare']);
+
+/** Major version of a declared dependency, or undefined when not declared / not a semver range. */
+function declaredMajor(m: SinkMatchContext, dep: string): number | undefined {
+  const range = m.dependencies[dep];
+  if (!range) return undefined;
+  try {
+    return semver.minVersion(range)?.major;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `yaml.load(s, { schema: yaml.JSON_SCHEMA })` — a schema without JS types. */
+function safeYamlSchema(call: ts.CallExpression | ts.NewExpression): boolean {
+  const schema = objectProp(call.arguments?.[1], 'schema');
+  return !!schema && /\b(FAILSAFE|JSON|CORE|SAFE)_SCHEMA\b/.test(schema.getText());
+}
+
+/** An LDAP search's filter: the `filter` option, or a string filter argument. */
+const ldapFilterFocus = (arg: ts.Expression): ts.Expression[] => {
+  const e = skipOuter(arg);
+  if (ts.isObjectLiteralExpression(e)) {
+    const f = objectProp(e, 'filter');
+    if (f) return [f];
+    // { filter } shorthand
+    const sh = e.properties.find((p) => ts.isShorthandPropertyAssignment(p) && p.name.text === 'filter');
+    return sh && ts.isShorthandPropertyAssignment(sh) ? [sh.name] : [];
+  }
+  return [arg];
+};
 
 const label = (text: string) => () => text;
 const chainLabel = (c: ResolvedCallee) => {
@@ -599,14 +656,32 @@ export const SINKS: SinkSpec[] = [
         'SourceTextModule',
       ].includes(c.path.join('.')),
   },
+  // --- unsafe deserialization ---
   {
-    kind: 'code',
-    rule: TAINT_RULES.codeInjection,
+    kind: 'deserialization',
+    rule: TAINT_RULES.unsafeDeserialization,
     args: [0],
     label: chainLabel,
     match: (c) =>
       (c.module === 'node-serialize' || c.module === 'serialize-to-js' || c.module === 'funcster') &&
       /unserialize|deserialize/.test(c.path.join('.')),
+  },
+  {
+    // js-yaml < 4: load()/loadAll() use DEFAULT_FULL_SCHEMA, whose !!js/function tag runs code.
+    // js-yaml 4 removed JS types from load(); unsafeLoad() still needs an explicit unsafe schema to run code,
+    // but it is named for the risk and accepts any schema.
+    kind: 'deserialization',
+    rule: TAINT_RULES.unsafeDeserialization,
+    args: [0],
+    label: chainLabel,
+    match: (c, call, m) => {
+      if (c.module !== 'js-yaml') return false;
+      const fn = c.path.join('.');
+      if (fn === 'unsafeLoad' || fn === 'unsafeLoadAll') return true;
+      if (fn !== 'load' && fn !== 'loadAll') return false;
+      const major = declaredMajor(m, 'js-yaml');
+      return major !== undefined && major < 4 && !safeYamlSchema(call);
+    },
   },
   {
     kind: 'code',
@@ -722,6 +797,22 @@ export const SINKS: SinkSpec[] = [
       isResponseReceiver(c) &&
       ['sendFile', 'download', 'sendfile'].includes(c.chain[c.chain.length - 1] ?? '') &&
       !objectProp(call.arguments?.[1], 'root'),
+  },
+  // --- LDAP ---
+  {
+    kind: 'ldap',
+    rule: TAINT_RULES.ldapInjection,
+    args: [1],
+    focus: ldapFilterFocus,
+    label: chainLabel,
+    match: (c, _call, m) => isLdapCall(c, m, SEARCH_ONLY),
+  },
+  {
+    kind: 'ldap',
+    rule: TAINT_RULES.ldapInjection,
+    args: [0],
+    label: (c) => `${chainLabel(c)} distinguished name`,
+    match: (c, _call, m) => isLdapCall(c, m, LDAP_DN_METHODS),
   },
   // --- SSRF ---
   {

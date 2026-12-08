@@ -45,7 +45,7 @@ Coverage: 96.4% = (analyzed + 0.5 × partially analyzed) ÷ (discovered − excl
 
 | Area           | Examples                                                                                                                                                                                                                                                                                 |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Injection      | SQL, NoSQL (operator injection, `$where`), prototype pollution (incl. recursive merge and path-setter helpers), OS command, code (`eval`, `Function`, `vm`, unsafe deserialization), template injection, RegExp injection                                                                |
+| Injection      | SQL, NoSQL (operator injection, `$where`), prototype pollution (incl. recursive merge and path-setter helpers), LDAP, OS command, code (`eval`, `Function`, `vm`), unsafe deserialization (node-serialize, js-yaml 3.x), template injection, RegExp injection                            |
 | XSS            | reflected (`res.send`), DOM (`innerHTML`, `document.write`, jQuery), React `dangerouslySetInnerHTML`, `javascript:` URLs in JSX                                                                                                                                                          |
 | Network        | SSRF, open redirects, disabled TLS verification, obsolete TLS, cleartext HTTP                                                                                                                                                                                                            |
 | Auth & API     | weak password hashing, plaintext password comparison, JWT `none`/decode-without-verify, insecure cookies/sessions, CORS, mass assignment, potential IDOR, sensitive routes without auth, auth routes without rate limiting, missing security headers, error disclosure, oversized bodies |
@@ -55,7 +55,7 @@ Coverage: 96.4% = (analyzed + 0.5 × partially analyzed) ÷ (discovered − excl
 | Infrastructure | Dockerfile, docker-compose, GitHub Actions (script injection, pwn requests, pinning), committed `.env`                                                                                                                                                                                   |
 | Dependencies   | lockfile integrity, drift, git/http sources, install scripts; known CVEs via OSV with `--online`                                                                                                                                                                                         |
 
-See the full [rule catalog](docs/rules.md) (88 rules) and the honest
+See the full [rule catalog](docs/rules.md) (94 rules) and the honest
 [feature matrix](docs/feature-matrix.md) of what is implemented, partial and unsupported.
 
 ## How it works

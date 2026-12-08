@@ -864,6 +864,77 @@ export function runPatternChecks(ctx: PatternContext): PatternReport[] {
       }
     }
   }
+  if (NEXT_CONFIG_FILE.test(sf.fileName.replace(/\\/g, '/'))) out.push(...checkNextConfig(sf));
+  return out;
+}
+
+const NEXT_CONFIG_FILE = /(^|\/)next\.config\.(js|mjs|cjs|ts|mts)$/;
+
+/** Property names from the config root to `p`, through nested objects and arrays. */
+function configPath(p: ts.PropertyAssignment): string[] {
+  const path: string[] = [];
+  let n: ts.Node = p;
+  while (n) {
+    if (ts.isPropertyAssignment(n)) {
+      const name = ts.isIdentifier(n.name) || ts.isStringLiteral(n.name) ? n.name.text : undefined;
+      if (name === undefined) return [];
+      path.unshift(name);
+      n = n.parent;
+    } else if (ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n)) {
+      n = n.parent;
+    } else break;
+  }
+  return path;
+}
+
+/** Security-relevant settings in next.config.*. Keys are matched by full path from the config object. */
+function checkNextConfig(sf: ts.SourceFile): PatternReport[] {
+  const out: PatternReport[] = [];
+  const isTrue = (e: ts.Expression) => skipOuter(e).kind === ts.SyntaxKind.TrueKeyword;
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node)) {
+      const path = configPath(node).join('.');
+      const v = node.initializer;
+      if (path === 'productionBrowserSourceMaps' && isTrue(v)) {
+        out.push({
+          rule: R.nextSourceMaps,
+          node,
+          message:
+            'productionBrowserSourceMaps is enabled: the original client source is published with the build.',
+        });
+      } else if (path === 'images.dangerouslyAllowSVG' && isTrue(v)) {
+        const siblings = ts.isObjectLiteralExpression(node.parent) ? node.parent : undefined;
+        if (!siblings || !objectProp(siblings, 'contentSecurityPolicy'))
+          out.push({
+            rule: R.nextSvgWithoutCsp,
+            node,
+            message: 'images.dangerouslyAllowSVG is enabled without images.contentSecurityPolicy.',
+          });
+      } else if (path === 'images.remotePatterns.hostname') {
+        const host = stringValue(v);
+        if (host !== undefined && /^\*{1,2}$/.test(host))
+          out.push({
+            rule: R.nextWildcardImageHost,
+            node,
+            message: `images.remotePatterns allows any host (hostname: '${host}'): the image optimizer fetches from arbitrary servers.`,
+          });
+      } else if (/(^|\.)serverActions\.allowedOrigins$/.test(path)) {
+        const arr = skipOuter(v);
+        const star = ts.isArrayLiteralExpression(arr)
+          ? arr.elements.find((el) => /^\*{1,2}$/.test(stringValue(el) ?? ''))
+          : undefined;
+        if (star)
+          out.push({
+            rule: R.nextServerActionsAnyOrigin,
+            node: star,
+            message:
+              'serverActions.allowedOrigins contains a wildcard: server actions accept requests from any origin.',
+          });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
   return out;
 }
 
