@@ -41,6 +41,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Exit codes:** findings with `low` confidence (for example in test files) no longer
+  fail the run by default. They are still reported, and the verdict states how many
+  were not counted. Set `report.failOnConfidence: "low"`, pass `--fail-on-confidence low`,
+  or use `--strict` for the previous behavior. JSON schema `1.2.0` adds
+  `summary.failOnConfidence` and `summary.notCountedLowConfidence`.
+
 - node-serialize, serialize-to-js and funcster deserialization is now reported as
   `js/unsafe-deserialization` (CWE-502) instead of `js/code-injection`. Update
   suppressions that referenced `js/code-injection` for these calls.

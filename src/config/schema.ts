@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SEVERITIES } from '../core/types.js';
+import { CONFIDENCES, SEVERITIES } from '../core/types.js';
 import { customRulesSchema } from './custom-rules.js';
 
 const severity = z.enum(SEVERITIES);
@@ -93,6 +93,8 @@ export const configSchema = z
         severityThreshold: severity.default('low'),
         /** Exit with code 1 when any finding is at or above this severity. */
         failOn: severity.default('high'),
+        /** Findings below this confidence do not fail the run (they are still reported). */
+        failOnConfidence: z.enum(CONFIDENCES).default('medium'),
         output: z.string().optional(),
       })
       .strict()

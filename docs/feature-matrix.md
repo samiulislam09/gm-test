@@ -56,15 +56,15 @@ Status legend: **Implemented** (built and covered by tests) · **Partial**
 
 ## Reporting
 
-| Capability                     | Status      | Notes                                                                    |
-| ------------------------------ | ----------- | ------------------------------------------------------------------------ |
-| Terminal                       | Implemented | Colors honor `NO_COLOR`/`FORCE_COLOR`, control characters neutralized    |
-| JSON (versioned schema)        | Implemented | `schemaVersion: 1.1.0`; `summary.analysisComplete` / `incompleteReasons` |
-| SARIF 2.1.0                    | Implemented | Code flows, partial fingerprints, `security-severity`                    |
-| HTML                           | Implemented | Self-contained, searchable, CSP with pinned script hash                  |
-| Deduplication & correlation    | Implemented | Same-source sinks merged with related locations                          |
-| Inline and config suppressions | Implemented | Suppressed findings remain in reports                                    |
-| Coverage report                | Implemented | Per-file, per-analyzer, per-rule, documented formula                     |
+| Capability                     | Status      | Notes                                                                                         |
+| ------------------------------ | ----------- | --------------------------------------------------------------------------------------------- |
+| Terminal                       | Implemented | Colors honor `NO_COLOR`/`FORCE_COLOR`, control characters neutralized                         |
+| JSON (versioned schema)        | Implemented | `schemaVersion: 1.2.0`; `summary.analysisComplete` / `incompleteReasons` / `failOnConfidence` |
+| SARIF 2.1.0                    | Implemented | Code flows, partial fingerprints, `security-severity`                                         |
+| HTML                           | Implemented | Self-contained, searchable, CSP with pinned script hash                                       |
+| Deduplication & correlation    | Implemented | Same-source sinks merged with related locations                                               |
+| Inline and config suppressions | Implemented | Suppressed findings remain in reports                                                         |
+| Coverage report                | Implemented | Per-file, per-analyzer, per-rule, documented formula                                          |
 
 ## Runtime (`@sawon19/gmtest/runtime`)
 

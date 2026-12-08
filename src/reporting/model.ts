@@ -1,5 +1,12 @@
 import type { ScanResult } from '../core/scanner.js';
-import { SEVERITIES, atLeast, type Finding, type Severity } from '../core/types.js';
+import {
+  SEVERITIES,
+  atLeast,
+  confidenceRank,
+  type Confidence,
+  type Finding,
+  type Severity,
+} from '../core/types.js';
 
 export interface ReportOptions {
   /** Findings below this severity are hidden. */
@@ -8,6 +15,11 @@ export interface ReportOptions {
   failOn: Severity;
   /** --strict: partial analysis, analysis failures and timeouts also fail the run. */
   strict: boolean;
+  /**
+   * Findings below this confidence are reported but do not fail the run
+   * (default `medium`; `--strict` uses `low`).
+   */
+  failOnConfidence?: Confidence;
 }
 
 export interface ReportSummary {
@@ -18,7 +30,10 @@ export interface ReportSummary {
   bySeverity: Record<Severity, number>;
   threshold: Severity;
   failOn: Severity;
+  failOnConfidence: Confidence;
   strict: boolean;
+  /** Findings at/above `failOn` that did not fail the run because of their low confidence. */
+  notCountedLowConfidence: number;
   passed: boolean;
   /** Human readable reasons why the run failed. */
   failureReasons: string[];
@@ -42,7 +57,9 @@ export function buildReportModel(result: ScanResult, opts: ReportOptions): Repor
   const bySeverity = Object.fromEntries(SEVERITIES.map((s) => [s, 0])) as Record<Severity, number>;
   for (const f of result.findings) bySeverity[f.severity]++;
   const shown = result.findings.filter((f) => atLeast(f.severity, opts.threshold));
-  const failing = result.findings.filter((f) => atLeast(f.severity, opts.failOn));
+  const failOnConfidence: Confidence = opts.strict ? 'low' : (opts.failOnConfidence ?? 'medium');
+  const severe = result.findings.filter((f) => atLeast(f.severity, opts.failOn));
+  const failing = severe.filter((f) => confidenceRank(f.confidence) >= confidenceRank(failOnConfidence));
   const reasons: string[] = [];
   if (failing.length) reasons.push(`${failing.length} finding(s) at or above "${opts.failOn}" severity`);
   const gaps = analysisGaps(result);
@@ -58,6 +75,8 @@ export function buildReportModel(result: ScanResult, opts: ReportOptions): Repor
       bySeverity,
       threshold: opts.threshold,
       failOn: opts.failOn,
+      failOnConfidence,
+      notCountedLowConfidence: severe.length - failing.length,
       strict: opts.strict,
       passed: reasons.length === 0,
       failureReasons: reasons,

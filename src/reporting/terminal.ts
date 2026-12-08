@@ -147,6 +147,12 @@ export function renderTerminal(model: ReportModel, opts: TerminalOptions): strin
 
   line();
   const failsOn = c.dim(` (fails on: ${summary.failOn}${summary.strict ? ', strict' : ''})`);
+  if (summary.notCountedLowConfidence > 0)
+    line(
+      c.dim(
+        `${summary.notCountedLowConfidence} low-confidence finding(s) at or above "${summary.failOn}" not counted toward failure (below "${summary.failOnConfidence}" confidence; --strict or --fail-on-confidence low to include them).`,
+      ),
+    );
   if (!summary.passed) {
     line(c.red(`✖ Failed: ${summary.failureReasons.join('; ')}`));
     if (!summary.analysisComplete)

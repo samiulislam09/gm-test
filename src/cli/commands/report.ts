@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { ReportFormat } from '../../config/schema.js';
 import { EXIT_CODES, UsageError } from '../../core/errors.js';
 import type { ScanResult } from '../../core/scanner.js';
-import type { Severity } from '../../core/types.js';
+import type { Confidence, Severity } from '../../core/types.js';
 import { findProjectRoot } from '../../discovery/project.js';
 import { buildReportModel, render, resolveOutputPath, writeReportFile } from '../../reporting/index.js';
 import { shouldUseColor } from '../../reporting/terminal.js';
@@ -15,6 +15,7 @@ export interface ReportOptions {
   output?: string;
   severity?: Severity;
   failOn?: Severity;
+  failOnConfidence?: Confidence;
   strict?: boolean;
   color?: boolean;
   verbose?: boolean;
@@ -43,6 +44,7 @@ export async function reportCommand(
   const model = buildReportModel(result, {
     threshold: opts.severity ?? result.config.report.severityThreshold,
     failOn: opts.strict ? 'low' : (opts.failOn ?? result.config.report.failOn),
+    failOnConfidence: opts.failOnConfidence ?? result.config.report.failOnConfidence ?? 'medium',
     strict: !!opts.strict,
   });
   if (opts.output) {

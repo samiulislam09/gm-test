@@ -39,6 +39,7 @@ gmtest works without configuration. To customize, run `gm init` or create
     "format": "terminal",
     "severityThreshold": "low",
     "failOn": "high",
+    "failOnConfidence": "medium",
     "output": "reports/"
   },
   "ignore": [
@@ -69,6 +70,7 @@ code 2 and a message naming the field — settings are never silently ignored.
 | `rules.severity`                | `{}`          | Per-rule severity override                                                                                                           |
 | `rules.custom`                  | `[]`          | User-defined rules — see [custom rules](custom-rules.md)                                                                             |
 | `report.failOn`                 | `high`        | Severity that fails the run                                                                                                          |
+| `report.failOnConfidence`       | `medium`      | Findings below this confidence (`high`, `medium`, `low`) are reported but do not fail the run                                        |
 | `report.output`                 | —             | Must stay inside the project root (paths from the CLI may go anywhere)                                                               |
 | `ignore[]`                      | `[]`          | Match by `fingerprint`, `ruleId` and/or `path`; `reason` is required                                                                 |
 

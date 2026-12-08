@@ -113,7 +113,8 @@ A scan that could not analyze everything in scope ends with **⚠ Passed with
 incomplete analysis** and lists what was missed; zero findings never looks like
 a complete clean scan. Use `--strict` to fail CI in that case.
 
-Exit codes: `0` passed · `1` findings at/above `failOn` (default `high`) or
+Exit codes: `0` passed · `1` findings at/above `failOn` (default `high`, counting
+medium/high confidence; `--strict` counts all) or
 `--strict` failures · `2` usage/config error · `3` internal error · `130` cancelled.
 
 Full reference: [CLI](docs/cli.md) · [configuration](docs/configuration.md) ·

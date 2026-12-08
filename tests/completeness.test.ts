@@ -83,7 +83,7 @@ describe('incomplete analysis is never reported as a clean pass', () => {
     const r = await scanProject({ files: { 'src/a.ts': 'export const = ;' } });
     const m = buildReportModel(r, opts);
     const json = JSON.parse(render(m, 'json', { color: false, verbose: false }));
-    expect(json.schemaVersion).toBe('1.1.0');
+    expect(json.schemaVersion).toBe('1.2.0');
     expect(json.summary.analysisComplete).toBe(false);
     expect(json.summary.incompleteReasons.length).toBeGreaterThan(0);
     const sarif = JSON.parse(render(m, 'sarif', { color: false, verbose: false }));
