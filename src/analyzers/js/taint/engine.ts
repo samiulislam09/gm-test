@@ -82,6 +82,11 @@ export interface Taint {
    * `Object.prototype` (key `__proto__`). Writing through it is prototype pollution.
    */
   protoRef?: boolean;
+  /**
+   * Per-property taint of an object literal with statically known keys. A key
+   * missing from the map falls back to the whole-object taint (conservative).
+   */
+  fields?: ReadonlyMap<string, Taint | undefined>;
 }
 
 export interface SinkHit {
@@ -168,7 +173,28 @@ export function union(a: Taint | undefined, b: Taint | undefined): Taint | undef
   merged.whole = !!(primary.whole && other.whole);
   if (primary.protoRef || other.protoRef) merged.protoRef = true;
   else delete merged.protoRef;
+  // Field maps survive a join only when both sides have one (e.g. an object updated in a branch).
+  if (primary.fields && other.fields) {
+    const fields = new Map<string, Taint | undefined>();
+    for (const k of new Set([...primary.fields.keys(), ...other.fields.keys()]))
+      fields.set(k, union(primary.fields.get(k), other.fields.get(k)));
+    merged.fields = fields;
+  } else delete merged.fields;
   return merged;
+}
+
+/** A value derived from `t` that is no longer the same object (string, array, copy). */
+function derived(t: Taint): Taint {
+  const out: Taint = { ...t, whole: false, shape: undefined };
+  delete out.fields;
+  return out;
+}
+
+/** Whole-object taint of an object literal with known per-property taints. */
+function objectTaint(fields: ReadonlyMap<string, Taint | undefined>): Taint | undefined {
+  let base: Taint | undefined;
+  for (const v of fields.values()) base = union(base, v && derived(v));
+  return base && { ...base, whole: false, shape: undefined, fields };
 }
 
 function trimSteps(steps: TraceStep[]): TraceStep[] {
@@ -629,14 +655,22 @@ export class TaintEngine {
         );
       return;
     }
-    if ((ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) && t) {
-      // obj.x = tainted → obj is (weakly) tainted.
+    if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) {
       const chain = memberChain(e);
       const root = chain && chain[0] !== 'this' ? rootIdentifier(e) : undefined;
-      if (root) {
-        const sym = this.symbolOf(root);
-        if (sym) env.set(sym, { ...t, shape: undefined, whole: false }, false);
+      const sym = root && this.symbolOf(root);
+      if (!sym) return;
+      const current = env.get(sym);
+      // obj.x = v on an object with known fields: update that field precisely.
+      const prop = ts.isPropertyAccessExpression(e) ? e.name.text : stringValue(e.argumentExpression);
+      if (current?.fields && chain!.length === 2 && prop !== undefined) {
+        const fields = new Map(current.fields);
+        fields.set(prop, ctx.conditional === 0 ? t : union(current.fields.get(prop), t));
+        env.set(sym, objectTaint(fields), true);
+        return;
       }
+      // Otherwise obj.x = tainted → obj is (weakly) tainted as a whole.
+      if (t) env.set(sym, derived(t), false);
       return;
     }
     if (ts.isObjectLiteralExpression(e) || ts.isArrayLiteralExpression(e)) {
@@ -657,7 +691,8 @@ export class TaintEngine {
 
   /** Taint of `obj.prop` given taint of `obj`. */
   private memberTaint(t: Taint, prop: string, node: ts.Node, fctx: FileCtx): Taint | undefined {
-    if (!t.shape) return { ...t, whole: false };
+    if (t.fields?.has(prop)) return t.fields.get(prop);
+    if (!t.shape) return derived(t);
     const tainted = t.shape === 'request' ? REQUEST_TAINTED_PROPS.has(prop) : MESSAGE_TAINTED_PROPS.has(prop);
     const nested = t.shape === 'request' && REQUEST_NESTED_PROPS.has(prop);
     if (!tainted && !nested) return undefined;
@@ -975,7 +1010,7 @@ export class TaintEngine {
     if (ts.isTemplateExpression(expr)) {
       let t: Taint | undefined;
       for (const span of expr.templateSpans) t = union(t, this.stringOperand(span.expression, env, ctx));
-      return t && this.fixedOrigin(expr, { ...t, whole: false, shape: undefined }, ctx);
+      return t && this.fixedOrigin(expr, derived(t), ctx);
     }
     if (ts.isTaggedTemplateExpression(expr)) {
       this.evalExpr(expr.tag, env, ctx);
@@ -1003,9 +1038,34 @@ export class TaintEngine {
     if (ts.isArrayLiteralExpression(expr)) {
       let t: Taint | undefined;
       for (const el of expr.elements) t = union(t, this.evalExpr(el, env, ctx));
-      return t && { ...t, whole: false, shape: undefined };
+      return t && derived(t);
     }
     if (ts.isObjectLiteralExpression(expr)) {
+      // Statically keyed literal: track each property separately.
+      if (
+        expr.properties.every(
+          (p) =>
+            (ts.isPropertyAssignment(p) && propName(p.name) !== undefined) ||
+            ts.isShorthandPropertyAssignment(p) ||
+            isFunctionLike(p),
+        )
+      ) {
+        const fields = new Map<string, Taint | undefined>();
+        for (const p of expr.properties) {
+          if (ts.isPropertyAssignment(p))
+            fields.set(propName(p.name)!, this.evalExpr(p.initializer, env, ctx));
+          else if (ts.isShorthandPropertyAssignment(p)) {
+            const sym = this.symbolOf(p);
+            fields.set(p.name.text, sym ? env.get(sym) : undefined);
+          } else {
+            this.analyzeFunction(p as ts.FunctionLikeDeclaration, env, ctx);
+            const n = (p as ts.MethodDeclaration).name;
+            const key = n && propName(n);
+            if (key !== undefined) fields.set(key, undefined);
+          }
+        }
+        return objectTaint(fields);
+      }
       let t: Taint | undefined;
       for (const p of expr.properties) {
         if (ts.isPropertyAssignment(p)) t = union(t, this.evalExpr(p.initializer, env, ctx));
@@ -1110,7 +1170,7 @@ export class TaintEngine {
     }
     if (op === ts.SyntaxKind.PlusToken) {
       const t = union(this.stringOperand(expr.left, env, ctx), this.stringOperand(expr.right, env, ctx));
-      return t && this.fixedOrigin(expr, { ...t, whole: false, shape: undefined }, ctx);
+      return t && this.fixedOrigin(expr, derived(t), ctx);
     }
     const l = this.evalExpr(expr.left, env, ctx);
     const r = this.evalExpr(expr.right, env, ctx);
@@ -1407,6 +1467,15 @@ export class TaintEngine {
       this.checkSinks(call, c, argTs, env, ctx);
       if (method && MASS_ASSIGNMENT_METHODS.has(method))
         this.checkMassAssignment(call, argTs, env, ctx, `${c.chain.join('.')}()`);
+      if (c.chain.join('.') === 'Object.assign' && call.arguments[0]) {
+        // Object.assign(target, ...sources) mutates target: it now carries the sources' taint.
+        const added = argTs
+          .slice(1)
+          .reduce<Taint | undefined>((acc, t) => union(acc, t && derived(t)), undefined);
+        const root = rootIdentifier(skipOuter(call.arguments[0]));
+        const sym = root && this.symbolOf(root);
+        if (added && sym) env.set(sym, added, false);
+      }
       if (
         c.chain.join('.') === 'Object.assign' ||
         (c.module === 'lodash' && ['merge', 'assign', 'extend'].includes(c.path.join('.')))
