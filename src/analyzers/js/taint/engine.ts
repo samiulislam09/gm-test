@@ -118,11 +118,22 @@ interface RunCtx {
   conditional: number;
   fctx: FileCtx;
   handler?: ts.FunctionLikeDeclaration;
+  /** Function being summarized (summary mode), and the callback flows found in it. */
+  summaryFn?: ts.FunctionLikeDeclaration;
+  callbacks?: CallbackFlow[];
 }
 
 interface Summary {
   hits: SinkHit[];
   returns?: Taint;
+  /** The function calls its own parameter `param` with the tainted value as argument `arg`. */
+  callbacks?: CallbackFlow[];
+}
+
+interface CallbackFlow {
+  param: number;
+  arg: number;
+  taint: Taint;
 }
 
 export class AnalysisTimeoutError extends Error {
@@ -952,9 +963,18 @@ export class TaintEngine {
         if (shape) t.shape = shape;
         seeds.set(index, t);
       }
-      const ctx: RunCtx = { mode: 'summary', hits: [], returns: [], conditional: 0, fctx };
+      const ctx: RunCtx = {
+        mode: 'summary',
+        hits: [],
+        returns: [],
+        conditional: 0,
+        fctx,
+        summaryFn: fn,
+        callbacks: [],
+      };
       const ret = this.analyzeFunction(fn, new Env(), ctx, seeds);
       const summary: Summary = { hits: ctx.hits };
+      if (ctx.callbacks!.length) summary.callbacks = ctx.callbacks!;
       if (
         ret &&
         ((index >= 0 && ret.origin.type === 'param' && ret.origin.index === index) ||
@@ -1405,10 +1425,17 @@ export class TaintEngine {
             { ...recvT, whole: false },
             this.step(call, ctx.fctx, 'propagation', `element passed to ${method}() callback`),
           )
-        : undefined;
+        : method === 'then' && recvT && !recvT.shape
+          ? this.withStep(
+              recvT,
+              this.step(call, ctx.fctx, 'propagation', 'resolved value passed to then() callback'),
+            )
+          : undefined;
     const argTs = call.arguments.map((a, i) =>
       this.evalArg(a, env, ctx, method === 'reduce' ? undefined : i === 0 ? elementSeed : undefined),
     );
+
+    this.recordCallbackFlow(callee, argTs, ctx);
 
     // Request-like methods: req.get('x'), await request.json(), c.req.query('id')
     if (recvT?.shape === 'request' && method && REQUEST_TAINTED_METHODS.has(method)) {
@@ -1536,6 +1563,7 @@ export class TaintEngine {
           ctx,
         );
       }
+      for (const cb of summary.callbacks ?? []) this.applyCallbackFlow(call, cb, argT, callStep, ctx);
       if (summary.returns) {
         const combined = this.combine(argT, callStep, summary.returns);
         result = union(
@@ -1550,6 +1578,49 @@ export class TaintEngine {
     const own = this.summarize(fn, -1, undefined);
     if (own.returns) result = union(result, own.returns);
     return result;
+  }
+
+  /** In a summary: `cb(x)` where `cb` is a parameter of the summarized function and `x` is tainted. */
+  private recordCallbackFlow(callee: ts.Expression, argTs: Array<Taint | undefined>, ctx: RunCtx): void {
+    const fn = ctx.summaryFn;
+    if (!fn || !ctx.callbacks || !ts.isIdentifier(callee)) return;
+    const decl = this.symbolOf(callee)?.valueDeclaration;
+    if (!decl || !ts.isParameter(decl) || decl.parent !== fn) return;
+    const param = fn.parameters.indexOf(decl);
+    argTs.forEach((t, arg) => {
+      if (t && t.origin.type === 'param' && !ctx.callbacks!.some((c) => c.param === param && c.arg === arg))
+        ctx.callbacks!.push({ param, arg, taint: t });
+    });
+  }
+
+  /** At a call site: continue a summarized callback flow into the function passed as that argument. */
+  private applyCallbackFlow(
+    call: ts.CallExpression | ts.NewExpression,
+    cb: CallbackFlow,
+    outer: Taint,
+    callStep: TraceStep,
+    ctx: RunCtx,
+  ): void {
+    const expr = call.arguments?.[cb.param];
+    if (!expr) return;
+    const e = skipOuter(expr);
+    const cbFn = ts.isArrowFunction(e) || ts.isFunctionExpression(e) ? e : this.resolveFunction(e);
+    if (!cbFn || cb.arg >= cbFn.parameters.length) return;
+    const passed = this.combine(outer, callStep, cb.taint);
+    const cbStep = this.step(
+      expr,
+      ctx.fctx,
+      'call',
+      `passed to ${functionName(cbFn) ? `callback ${functionName(cbFn)}()` : 'the callback'} as argument ${cb.arg + 1}`,
+    );
+    for (const h of this.summarize(cbFn, cb.arg, passed.shape).hits) {
+      const combined = this.combine(passed, cbStep, h.taint);
+      if (combined.sanitized.has(h.kind)) continue;
+      this.recordHit(
+        { ...h, taint: combined, interprocedural: true, handler: ctx.handler ?? h.handler },
+        ctx,
+      );
+    }
   }
 
   /** Joins a caller-side taint with a callee-side (parameter-origin) taint. */

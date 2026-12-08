@@ -183,6 +183,7 @@ export function isPropagatorCall(c: ResolvedCallee): boolean {
       'Buffer.from',
       'Object.assign',
       'Object.keys',
+      'Promise.resolve',
       'Object.values',
       'Object.entries',
       'Array.from',
