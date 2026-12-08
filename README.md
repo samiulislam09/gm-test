@@ -14,7 +14,7 @@ lockfile analysis. No AI model, no API key, no account, and your source code
 never leaves your machine.
 
 ```text
-gmtest Security Test  v1.0.5 · shop-api · full scan · 0.4s
+gmtest Security Test  v1.1.0 · shop-api · full scan · 0.4s
 
 1. [CRITICAL] SQL injection (js/sql-injection, confidence: high)
    src/service.js:8:10
