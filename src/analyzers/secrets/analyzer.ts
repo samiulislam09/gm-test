@@ -105,6 +105,7 @@ function looksLikeCredential(value: string): boolean {
   if (/^\w+\(.*\)$/.test(value) || /^[\w$]+(\.[\w$]+)+$/.test(value)) return false; // call / member expression
   if (/\s/.test(value)) return false;
   if (isWordLike(value)) return false;
+  if (value.includes('${')) return false; // template interpolation: built at runtime, not a literal
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(value)).length;
   return shannonEntropy(value) >= 3 && classes >= 2;
 }
@@ -121,7 +122,10 @@ function isWordLike(value: string): boolean {
     .split(/[-_.:]+/)
     .flatMap((p) => p.split(/(?<=\p{Ll})(?=\p{Lu})/u))
     .filter(Boolean);
-  return parts.every((p) => /\P{ASCII}/u.test(p) || (p.length >= 2 && /[aeiouy]/i.test(p)));
+  const word = (p: string) => /\P{ASCII}/u.test(p) || (p.length >= 2 && /[aeiouy]/i.test(p));
+  // Short vowel-less parts are abbreviations (jwt, api, url, db) when the value also contains a real word.
+  const abbreviation = (p: string) => p.length >= 2 && p.length <= 3;
+  return parts.some((p) => word(p) && p.length >= 4) && parts.every((p) => word(p) || abbreviation(p));
 }
 
 /** Locale/translation catalogs: keys mention "password"/"token", values are UI text. */
