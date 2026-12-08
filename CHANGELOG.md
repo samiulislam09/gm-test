@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `js/prototype-pollution` (CWE-1321): taint-based detection of writes through
+  objects selected by untrusted property names, recursive merge helpers and
+  dotted-path setters, including across modules; `__proto__`/`constructor` key
+  checks and blocklists are recognized as sanitizers. 88 rules in total.
+- `Object.keys()` now propagates taint (keys of an attacker-supplied object are attacker-controlled).
+
 - Completeness verdict: every report states whether the analysis was complete.
   Scans with unanalyzed in-scope files, analyzer crashes or failed stages (e.g. OSV)
   end with "⚠ Passed with incomplete analysis" instead of "✔ Passed". JSON

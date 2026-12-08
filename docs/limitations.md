@@ -35,6 +35,11 @@ are scanned for secrets only and lower the coverage percentage.
   and cannot see authorization done in gateways, policies or the data layer.
 - **Security headers / rate limiting** configured in a reverse proxy, CDN or
   API gateway are invisible to static analysis.
+- **Prototype pollution through libraries** (`lodash.merge`, `set-value`,
+  `dot-prop`, …) is not reported by the code rule; vulnerable library versions are
+  found by the dependency analysis with `--online`. Pollution through
+  `Object.defineProperty`, `Reflect.set` or loops over `Object.entries()` pairs
+  is not modeled.
 - **Fixed-origin URLs are not SSRF / open-redirect findings.** When a constant
   prefix pins the scheme and host (`'https://api.example.com/users/' + id`), the
   input can only change the path, query or fragment, so no `js/ssrf` or
@@ -51,6 +56,9 @@ are scanned for secrets only and lower the coverage percentage.
   sinks rather than suppressing them, because a validated string can still
   contain metacharacters — review and suppress when the schema is restrictive
   (e.g. `z.string().uuid()`).
+- `js/prototype-pollution` on targets that have no prototype
+  (`Object.create(null)`, objects built with `{ __proto__: null }`), which are
+  safe: the engine does not track how the target object was created.
 - `js/permissive-cors` on intentionally public APIs.
 - `secrets/google-api-key` for Firebase web keys, which are public by design.
 - `secrets/hardcoded-credential` on high-entropy non-secret values (hashes, IDs).
