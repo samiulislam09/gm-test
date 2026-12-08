@@ -88,11 +88,10 @@ export const TAINT_RULES = {
     'critical',
     'high',
     'Code injection',
-    'Untrusted input is evaluated as JavaScript (eval, Function constructor, vm, string timers, unsafe deserialization).',
+    'Untrusted input is evaluated as JavaScript (eval, Function constructor, vm, string timers, dynamic require).',
     ['CWE-94', 'CWE-95'],
     [A03],
-    'Never evaluate input as code. Parse data with `JSON.parse`, use lookup tables instead of dynamic code, ' +
-      'and remove unsafe deserializers such as node-serialize.',
+    'Never evaluate input as code. Parse data with `JSON.parse` and use lookup tables instead of dynamic code.',
     [`${CS}/Injection_Prevention_Cheat_Sheet.html`, 'https://cwe.mitre.org/data/definitions/95.html'],
   ),
   templateInjection: r(
@@ -142,6 +141,39 @@ export const TAINT_RULES = {
     [
       `${CS}/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html`,
       'https://cwe.mitre.org/data/definitions/918.html',
+    ],
+  ),
+  ldapInjection: r(
+    'js/ldap-injection',
+    'injection',
+    'high',
+    'high',
+    'LDAP injection',
+    'Untrusted input is concatenated into an LDAP search filter or distinguished name. Characters such as `*`, `(`, `)` ' +
+      'and `\\` change the query: an attacker can match every entry (`*`), bypass authentication filters or read attributes of other users.',
+    ['CWE-90'],
+    [A03],
+    'Escape values with an LDAP filter/DN escaping function (e.g. `ldap-escape`: ``ldapEscape.filter`(uid=${user})` ``), ' +
+      'or build filters as objects (`new EqualityFilter({ attribute: "uid", value })`). Validate identifiers against a strict pattern.',
+    [`${CS}/LDAP_Injection_Prevention_Cheat_Sheet.html`, 'https://cwe.mitre.org/data/definitions/90.html'],
+    { frameworks: ['ldap'] },
+  ),
+  unsafeDeserialization: r(
+    'js/unsafe-deserialization',
+    'injection',
+    'critical',
+    'high',
+    'Unsafe deserialization',
+    'Untrusted data is passed to a deserializer that can execute code: node-serialize/serialize-to-js/funcster evaluate ' +
+      'embedded functions, and js-yaml 3.x `load()` runs `!!js/function` tags. An attacker gets remote code execution.',
+    ['CWE-502'],
+    [A08],
+    'Exchange data as JSON (`JSON.parse`). Remove node-serialize and similar libraries. Upgrade js-yaml to 4.x, or use ' +
+      '`safeLoad()` / `load(s, { schema: JSON_SCHEMA })` on 3.x; never call `unsafeLoad()` on untrusted input.',
+    [
+      `${CS}/Deserialization_Cheat_Sheet.html`,
+      'https://cwe.mitre.org/data/definitions/502.html',
+      'https://github.com/advisories/GHSA-8j8c-7jfh-h6hx',
     ],
   ),
   prototypePollution: r(
@@ -581,6 +613,83 @@ export const PATTERN_RULES = {
       `${CS}/HTML5_Security_Cheat_Sheet.html#local-storage`,
       'https://cwe.mitre.org/data/definitions/922.html',
     ],
+  ),
+  angularBypassSecurityTrust: r(
+    'js/angular-bypass-security-trust',
+    'xss',
+    'medium',
+    'medium',
+    'Angular sanitization bypassed for a dynamic value',
+    "`DomSanitizer.bypassSecurityTrust*()` marks a value as safe, turning off Angular's built-in XSS protection for it. " +
+      'With a value that is not a constant — query parameters, API data, user content — this is a cross-site scripting sink.',
+    ['CWE-79'],
+    [A03],
+    'Let Angular sanitize the value (bind with `[innerHTML]` without bypassing, which strips scripts), sanitize it with ' +
+      'DOMPurify before bypassing, or only bypass constants.',
+    [
+      'https://angular.dev/best-practices/security#bypass-security-apis',
+      'https://cwe.mitre.org/data/definitions/79.html',
+    ],
+    {
+      falsePositiveNotes:
+        'Pattern rule without data-flow evidence: values that are already sanitized or come from trusted configuration are also reported.',
+    },
+  ),
+  nextSourceMaps: r(
+    'next/production-browser-source-maps',
+    'frontend',
+    'low',
+    'high',
+    'Production browser source maps enabled',
+    '`productionBrowserSourceMaps: true` publishes source maps for client bundles, exposing the original source, comments and internal endpoints.',
+    ['CWE-540'],
+    [A05],
+    'Remove `productionBrowserSourceMaps` (default `false`). Upload source maps privately to your error tracker instead.',
+    ['https://nextjs.org/docs/app/api-reference/config/next-config-js/productionBrowserSourceMaps'],
+    { frameworks: ['nextjs'] },
+  ),
+  nextSvgWithoutCsp: r(
+    'next/image-svg-without-csp',
+    'xss',
+    'medium',
+    'high',
+    'SVG images allowed without a content security policy',
+    '`images.dangerouslyAllowSVG` lets the image optimizer serve SVG files, which can contain scripts. Without ' +
+      '`images.contentSecurityPolicy` an SVG opened directly runs its scripts on your origin (stored XSS).',
+    ['CWE-79'],
+    [A03],
+    'Set `contentDispositionType: "attachment"` and `contentSecurityPolicy: "default-src \'self\'; script-src \'none\'; sandbox;"` ' +
+      'next to `dangerouslyAllowSVG`, or serve SVGs with `unoptimized`.',
+    ['https://nextjs.org/docs/app/api-reference/components/image#dangerouslyallowsvg'],
+    { frameworks: ['nextjs'] },
+  ),
+  nextWildcardImageHost: r(
+    'next/image-wildcard-remote-host',
+    'network',
+    'medium',
+    'high',
+    'Image optimizer allows any remote host',
+    'A `remotePatterns` entry with `hostname: "**"` lets anyone use your image optimizer to fetch and cache images from any ' +
+      'server: bandwidth and cache abuse, requests from your infrastructure to arbitrary hosts, and serving attacker content from your domain.',
+    ['CWE-918'],
+    [A10],
+    'List the exact hosts (or `**.your-cdn.com` patterns) images are loaded from, with `protocol` and `pathname` where possible.',
+    ['https://nextjs.org/docs/app/api-reference/components/image#remotepatterns'],
+    { frameworks: ['nextjs'] },
+  ),
+  nextServerActionsAnyOrigin: r(
+    'next/server-actions-any-origin',
+    'auth',
+    'high',
+    'high',
+    'Server actions accept any origin',
+    'Next.js rejects server action requests whose Origin does not match the host. A wildcard in ' +
+      "`serverActions.allowedOrigins` disables that check, so any website can invoke server actions with the user's cookies (CSRF).",
+    ['CWE-352'],
+    [A01],
+    'List only the origins that legitimately proxy to the app (e.g. `["app.example.com", "*.example.com"]`).',
+    ['https://nextjs.org/docs/app/api-reference/config/next-config-js/serverActions#allowedorigins'],
+    { frameworks: ['nextjs'] },
   ),
   publicEnvSecret: r(
     'js/next-public-secret',

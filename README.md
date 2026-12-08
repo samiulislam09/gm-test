@@ -45,7 +45,7 @@ Coverage: 96.4% = (analyzed + 0.5 × partially analyzed) ÷ (discovered − excl
 
 | Area           | Examples                                                                                                                                                                                                                                                                                 |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Injection      | SQL, NoSQL (operator injection, `$where`), prototype pollution (incl. recursive merge and path-setter helpers), OS command, code (`eval`, `Function`, `vm`, unsafe deserialization), template injection, RegExp injection                                                                |
+| Injection      | SQL, NoSQL (operator injection, `$where`), prototype pollution (incl. recursive merge and path-setter helpers), LDAP, OS command, code (`eval`, `Function`, `vm`), unsafe deserialization (node-serialize, js-yaml 3.x), template injection, RegExp injection                            |
 | XSS            | reflected (`res.send`), DOM (`innerHTML`, `document.write`, jQuery), React `dangerouslySetInnerHTML`, `javascript:` URLs in JSX                                                                                                                                                          |
 | Network        | SSRF, open redirects, disabled TLS verification, obsolete TLS, cleartext HTTP                                                                                                                                                                                                            |
 | Auth & API     | weak password hashing, plaintext password comparison, JWT `none`/decode-without-verify, insecure cookies/sessions, CORS, mass assignment, potential IDOR, sensitive routes without auth, auth routes without rate limiting, missing security headers, error disclosure, oversized bodies |
@@ -55,7 +55,7 @@ Coverage: 96.4% = (analyzed + 0.5 × partially analyzed) ÷ (discovered − excl
 | Infrastructure | Dockerfile, docker-compose, GitHub Actions (script injection, pwn requests, pinning), committed `.env`                                                                                                                                                                                   |
 | Dependencies   | lockfile integrity, drift, git/http sources, install scripts; known CVEs via OSV with `--online`                                                                                                                                                                                         |
 
-See the full [rule catalog](docs/rules.md) (88 rules) and the honest
+See the full [rule catalog](docs/rules.md) (94 rules) and the honest
 [feature matrix](docs/feature-matrix.md) of what is implemented, partial and unsupported.
 
 ## How it works
@@ -105,6 +105,7 @@ gm test --online               # also query OSV for known vulnerable dependencie
 gm test --json                 # shorthand for --format json (also --sarif, --html)
 gm init --script               # create gmtest.config.json and "npm run security"
 gm rules js/sql-injection      # explain a rule
+gm rules --test                # run the examples of your custom rules
 gm report --format json        # re-render the last scan
 ```
 
@@ -112,13 +113,21 @@ A scan that could not analyze everything in scope ends with **⚠ Passed with
 incomplete analysis** and lists what was missed; zero findings never looks like
 a complete clean scan. Use `--strict` to fail CI in that case.
 
-Exit codes: `0` passed · `1` findings at/above `failOn` (default `high`) or
+Exit codes: `0` passed · `1` findings at/above `failOn` (default `high`, counting
+medium/high confidence; `--strict` counts all) or
 `--strict` failures · `2` usage/config error · `3` internal error · `130` cancelled.
 
 Full reference: [CLI](docs/cli.md) · [configuration](docs/configuration.md) ·
 [reports](docs/reporting.md) · [coverage](docs/coverage.md) ·
 [architecture](docs/architecture.md) · [limitations](docs/limitations.md) ·
-[troubleshooting](docs/troubleshooting.md) · [engineering audit & roadmap](docs/audit-2026-12.md).
+[troubleshooting](docs/troubleshooting.md) · [custom rules](docs/custom-rules.md) · [benchmarks](docs/benchmarks.md) · [accuracy](docs/accuracy.md) · [engineering audit & roadmap](docs/audit-2026-12.md).
+
+## Custom rules
+
+Add project-specific rules to `gmtest.config.json` — data-flow rules
+("untrusted input must not reach `billing.rawQuery()`") and call rules ("`sign()`
+without an `algorithm` option"). They are declarative, never executed as code,
+and testable with `gm rules --test`. See [custom rules](docs/custom-rules.md).
 
 ## Runtime protection (optional)
 

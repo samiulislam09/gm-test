@@ -90,3 +90,42 @@ describe('secrets analyzer integration', () => {
     expect(r.findings.filter((f) => f.analyzer === 'secrets')).toHaveLength(0);
   });
 });
+
+describe('generic credentials: identifiers and translations are not secrets', () => {
+  const generic = (text: string, relPath = 'src/config.ts', kind: 'typescript' | 'text' = 'typescript') =>
+    scanText(text, relPath, kind).filter((f) => f.ruleId === 'secrets/hardcoded-credential');
+
+  it('ignores identifier-like and word-like values', () => {
+    expect(
+      generic(
+        [
+          `const EVENTS = { createToken: 'didAddTokenFromList', apiToken: 'apiTokenCreated' };`,
+          `const TRANSFER_TOKEN_UID = 'admin::transfer-token';`,
+          `const labels = { password: 'Salasana', resetPassword: 'Wachtwoord' };`,
+          `const i18n = { password: 'Lösenordet', token: '密码令牌密码令牌' };`,
+          `const STORAGE_KEYS = { TOKEN: 'jwtToken', apiToken: 'apiKeyHeader' };`,
+          'const r = { tokenKey: `//${url.host}/:_authToken` };',
+        ].join('\n'),
+      ),
+    ).toEqual([]);
+  });
+
+  it('still reports values with digits, symbols or random letter sequences', () => {
+    const f = generic(
+      [
+        `const a = { password: 'Summer2024!' };`,
+        `const b = { apiKey: 'xQvTzRmLpWnKsJhYbG' };`,
+        `const c = { clientSecret: 'k9Xq2LmPz7Rt' };`,
+        `const d = { apiKey: 'QvTzRmLpWnKsJh' };`,
+      ].join('\n'),
+    );
+    expect(f.map((x) => x.location.line)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('skips locale/translation JSON for the generic rule only', () => {
+    const json = `{\n  "Auth.form.password": "Hasło1234!",\n  "token": "${GH}"\n}`;
+    const f = scanText(json, 'packages/admin/src/translations/pl.json', 'text');
+    expect(f.map((x) => x.ruleId)).toEqual(['secrets/github-token']);
+    expect(generic(json, 'src/config/settings.json', 'text')).toHaveLength(1);
+  });
+});

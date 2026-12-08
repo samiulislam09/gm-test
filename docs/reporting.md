@@ -15,7 +15,7 @@ any report, cache or log.
 | Format     | Use                                        | Notes                                                                                        |
 | ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | `terminal` | Humans                                     | Default. `--verbose` for full traces and references                                          |
-| `json`     | Automation                                 | Versioned by `schemaVersion` (currently `1.1.0`); fields are only added in minor versions    |
+| `json`     | Automation                                 | Versioned by `schemaVersion` (currently `1.2.0`); fields are only added in minor versions    |
 | `sarif`    | GitHub Code Scanning and other SARIF tools | SARIF 2.1.0 with code flows, `partialFingerprints`, `security-severity`                      |
 | `html`     | Sharing                                    | Single self-contained file; searchable and filterable by severity; strict CSP; works offline |
 
@@ -41,7 +41,9 @@ The job needs `permissions: security-events: write`.
 ## Thresholds
 
 - `--severity` / `report.severityThreshold` hides lower-severity findings from the report.
-- `--fail-on` / `report.failOn` decides the exit code (default `high`).
+- `--fail-on` / `report.failOn` decides the exit code (default `high`), counting only findings with at least
+  `--fail-on-confidence` / `report.failOnConfidence` confidence (default `medium`). Low-confidence findings — e.g. in
+  test files — are still reported, and the verdict says how many were not counted. `--strict` counts every finding.
 - `--strict` fails on any finding and on incomplete analysis.
 
 ## Deduplication and correlation

@@ -5,7 +5,7 @@ import type { ReportFormat } from '../../config/schema.js';
 import { EXIT_CODES, errorMessage } from '../../core/errors.js';
 import { createLogger } from '../../core/logger.js';
 import { scan, type ScanResult } from '../../core/scanner.js';
-import type { Severity } from '../../core/types.js';
+import type { Confidence, Severity } from '../../core/types.js';
 import { buildReportModel, render, resolveOutputPath, writeReportFile } from '../../reporting/index.js';
 import { shouldUseColor } from '../../reporting/terminal.js';
 import { VERSION } from '../../version.js';
@@ -18,6 +18,7 @@ export interface TestOptions {
   strict?: boolean;
   severity?: Severity;
   failOn?: Severity;
+  failOnConfidence?: Confidence;
   format?: ReportFormat;
   output?: string;
   config?: string;
@@ -90,7 +91,12 @@ export async function testCommand(opts: TestOptions, io: CommandIO): Promise<num
   const format: ReportFormat = opts.format ?? result.config.report.format;
   const threshold: Severity = opts.severity ?? result.config.report.severityThreshold;
   const failOn: Severity = opts.strict ? 'low' : (opts.failOn ?? result.config.report.failOn);
-  const model = buildReportModel(result, { threshold, failOn, strict: !!opts.strict });
+  const model = buildReportModel(result, {
+    threshold,
+    failOn,
+    strict: !!opts.strict,
+    failOnConfidence: opts.failOnConfidence ?? result.config.report.failOnConfidence,
+  });
 
   if (opts.cache !== false) saveLastScan(result, logger);
 

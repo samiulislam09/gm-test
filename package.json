@@ -50,7 +50,8 @@
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",
     "prepack": "npm run build",
     "test:install": "npm run build && vitest run --config vitest.install.config.ts",
-    "docs:rules": "npm run build && node scripts/gen-rules-doc.mjs"
+    "docs:rules": "npm run build && node scripts/gen-rules-doc.mjs",
+    "accuracy": "npm run build && node scripts/accuracy.mjs"
   },
   "keywords": [
     "security",

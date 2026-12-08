@@ -13,8 +13,20 @@ import { atLeast } from '../../core/types.js';
 import { collectImports, lineSnippet, location, snippet } from './ast.js';
 import { collectFacts, emptyFacts, patternEvidence, runPatternChecks } from './patterns.js';
 import { buildProgram } from './program.js';
+import { CUSTOM_ANALYZER_ID, customTaintSpecs, runCustomCallRules } from './custom.js';
 import { JS_RULES, PATTERN_RULES, TAINT_RULES } from './rules-meta.js';
-import { AnalysisTimeoutError, TaintEngine, type SinkHit } from './taint/engine.js';
+import {
+  AnalysisTimeoutError,
+  TaintEngine,
+  heapFactCount,
+  type HeapFacts,
+  type SinkHit,
+} from './taint/engine.js';
+
+const MONGO_COMPATIBLE = ['mongodb', 'marsdb', 'nedb', '@seald-io/nedb', 'mongojs', 'monk'];
+
+/** Upper bound on whole-program taint passes (see request attribute discovery). */
+const MAX_TAINT_PASSES = 3;
 
 const ANALYZER_ID = 'javascript';
 const TAINT_RULE_IDS = new Set<string>([
@@ -33,7 +45,9 @@ export const javascriptAnalyzer: Analyzer = {
   async run(ctx: AnalyzerContext): Promise<Finding[]> {
     const jsFiles = ctx.files.filter((f) => f.kind === 'javascript' || f.kind === 'typescript');
     const frameworks = new Set(ctx.project.frameworks);
-    if ('mongodb' in ctx.project.dependencies) frameworks.add('mongodb');
+    // Clients with the MongoDB query API (operators like $ne/$gt/$where are interpreted).
+    if (MONGO_COMPATIBLE.some((d) => d in ctx.project.dependencies)) frameworks.add('mongodb');
+    if ('ldapjs' in ctx.project.dependencies || 'ldapts' in ctx.project.dependencies) frameworks.add('ldap');
     const taintEnabled = ctx.config.analysis.taintAnalysis;
 
     for (const rule of JS_RULES) {
@@ -51,8 +65,20 @@ export const javascriptAnalyzer: Analyzer = {
         ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, 'no JavaScript/TypeScript files in scope');
       else ctx.coverage.ruleExecuted(rule.id, ANALYZER_ID);
     }
+    const customRules = ctx.config.rules.custom;
+    for (const rule of customRules) {
+      if (!ctx.isRuleEnabled(rule.id))
+        ctx.coverage.ruleSkipped(rule.id, CUSTOM_ANALYZER_ID, 'disabled by configuration');
+      else if (rule.match.type === 'taint' && !taintEnabled)
+        ctx.coverage.ruleSkipped(rule.id, CUSTOM_ANALYZER_ID, 'analysis.taintAnalysis is disabled');
+      else if (jsFiles.length === 0)
+        ctx.coverage.ruleSkipped(rule.id, CUSTOM_ANALYZER_ID, 'no JavaScript/TypeScript files in scope');
+      else ctx.coverage.ruleExecuted(rule.id, CUSTOM_ANALYZER_ID);
+    }
     if (jsFiles.length === 0) return [];
     const ruleActive = (id: string) => ctx.isRuleEnabled(id) && (taintEnabled || !TAINT_RULE_IDS.has(id));
+    const activeCustom = customRules.filter((r) => ctx.isRuleEnabled(r.id));
+    const customTaint = customTaintSpecs(activeCustom);
 
     // Whole-program cache: results depend on every JS/TS file, so the cache key is the hash of all of them.
     const hashes = new Map<string, string>();
@@ -87,7 +113,14 @@ export const javascriptAnalyzer: Analyzer = {
     const relOf = (sf: ts.SourceFile) => byAbs.get(normalizeAbs(sf.fileName))?.relPath;
     ctx.logger.verbose(`javascript: built program for ${jsFiles.length} files in ${Date.now() - started} ms`);
 
-    const engine = new TaintEngine({ program: build.program, relPath: relOf, frameworks });
+    const engineOptions = {
+      program: build.program,
+      relPath: relOf,
+      frameworks,
+      dependencies: ctx.project.dependencies,
+      customSinks: customTaint.sinks,
+      customSanitizers: customTaint.sanitizers,
+    };
     const isTest = picomatch(ctx.config.scan.testPaths, { dot: true });
 
     const facts = emptyFacts();
@@ -100,6 +133,40 @@ export const javascriptAnalyzer: Analyzer = {
         collectFacts(sf, collectImports(sf), facts);
       } catch {
         // Facts are best-effort; per-file analysis records failures below.
+      }
+    }
+
+    // Taint analysis runs over the whole program first. A pass can discover untrusted
+    // data stored in the heap — request attributes set by middleware
+    // (`req.tenant = req.headers[…]`) or class fields (`this.v = input`). Reads of those
+    // elsewhere are only tainted in a later pass, so the analysis repeats (bounded)
+    // until no new facts appear.
+    const taintResults = new Map<DiscoveredFile, SinkHit[] | Error>();
+    if (taintEnabled) {
+      let heap: HeapFacts = { requestAttributes: new Map(), classFields: new Map() };
+      for (let pass = 1; pass <= MAX_TAINT_PASSES; pass++) {
+        const engine = new TaintEngine({ ...engineOptions, heap });
+        taintResults.clear();
+        let n = 0;
+        for (const file of jsFiles) {
+          throwIfAborted(ctx.signal);
+          if (++n % 20 === 0) await new Promise((r) => setImmediate(r));
+          const sf = sources.get(file);
+          if (!sf) continue;
+          try {
+            taintResults.set(file, engine.analyzeFile(sf, ctx.config.analysis.fileTimeoutMs));
+          } catch (err) {
+            taintResults.set(file, err instanceof Error ? err : new Error(String(err)));
+          }
+        }
+        const found = engine.heapFacts();
+        if (heapFactCount(found) === heapFactCount(heap)) break;
+        ctx.logger.verbose(
+          `javascript: taint pass ${pass} found untrusted data stored in ${heapFactCount(found) - heapFactCount(heap)} request attribute(s)/class field(s); re-analyzing`,
+        );
+        heap = found;
+        if (pass === MAX_TAINT_PASSES)
+          ctx.logger.verbose('javascript: stopped after the maximum number of taint passes');
       }
     }
 
@@ -136,10 +203,10 @@ export const javascriptAnalyzer: Analyzer = {
         }
         if (taintEnabled) {
           let hits: SinkHit[] = [];
-          try {
-            hits = engine.analyzeFile(sf, ctx.config.analysis.fileTimeoutMs);
-          } catch (err) {
-            if (!(err instanceof AnalysisTimeoutError)) throw err;
+          const result = taintResults.get(file) ?? [];
+          if (Array.isArray(result)) hits = result;
+          else {
+            if (!(result instanceof AnalysisTimeoutError)) throw result;
             outcome = {
               status: 'timed-out',
               reason: `taint analysis exceeded ${ctx.config.analysis.fileTimeoutMs} ms; pattern checks still ran`,
@@ -147,17 +214,16 @@ export const javascriptAnalyzer: Analyzer = {
           }
           for (const hit of hits) {
             if (!ruleActive(hit.rule.id)) continue;
+            if (isCliNonExecution(hit)) continue;
             if (hit.kind === 'idor' && !idorPlausible(hit)) continue;
             findings.push(hitToFinding(hit, testFile));
           }
         }
-        const reports = runPatternChecks({
-          sf,
-          imports: collectImports(sf),
-          facts,
-          isTestFile: testFile,
-          frameworks,
-        });
+        const imports = collectImports(sf);
+        const reports = [
+          ...runPatternChecks({ sf, imports, facts, isTestFile: testFile, frameworks }),
+          ...runCustomCallRules(sf, imports, activeCustom),
+        ];
         for (const r of reports) {
           if (!ruleActive(r.rule.id)) continue;
           const loc = location(r.node, sf, file.relPath);
@@ -205,6 +271,23 @@ function cap(s: Severity, max: Severity): Severity {
   return atLeast(s, max) ? max : s;
 }
 
+/** Sinks where a command-line argument can still cross a trust boundary (the script is run by other programs). */
+const CLI_EXECUTION_KINDS = new Set(['command', 'code', 'sql', 'template', 'deserialization']);
+
+/**
+ * Whoever passes command-line arguments already controls the process: paths, URLs and output
+ * built from argv are how CLIs and build scripts normally work, so those flows are not reported.
+ */
+function isCliNonExecution(hit: SinkHit): boolean {
+  const o = hit.taint.origin;
+  return (
+    o.type === 'source' &&
+    o.kind === 'cli' &&
+    !CLI_EXECUTION_KINDS.has(hit.kind) &&
+    !hit.kind.startsWith('custom:')
+  );
+}
+
 function hitToFinding(hit: SinkHit, testFile: boolean): Finding {
   const origin = hit.taint.origin;
   const sourceLabel = origin.label;
@@ -213,12 +296,9 @@ function hitToFinding(hit: SinkHit, testFile: boolean): Finding {
   const notes: string[] = [];
 
   if (origin.type === 'source' && origin.kind === 'cli') {
-    // Whoever passes CLI arguments already controls the process. Paths/URLs from argv are how
-    // CLIs normally work; only execution sinks stay notable (scripts invoked by other programs).
-    const execution =
-      hit.kind === 'command' || hit.kind === 'code' || hit.kind === 'sql' || hit.kind === 'template';
-    severity = cap(severity, execution ? 'medium' : 'low');
-    if (!execution) confidence = 'low';
+    // Only execution sinks reach this point (see isCliNonExecution); they matter when the script is
+    // invoked by another program with data it does not control.
+    severity = cap(severity, 'medium');
     notes.push(
       'The source is a command-line argument, which is usually controlled by the person running the program.',
     );

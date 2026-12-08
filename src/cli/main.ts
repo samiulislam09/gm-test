@@ -1,7 +1,7 @@
 import { Command, CommanderError, Option } from 'commander';
 import { REPORT_FORMATS } from '../config/schema.js';
 import { CancelledError, EXIT_CODES, UsageError, errorMessage } from '../core/errors.js';
-import { SEVERITIES } from '../core/types.js';
+import { CONFIDENCES, SEVERITIES } from '../core/types.js';
 import { VERSION } from '../version.js';
 import { configCommand } from './commands/config.js';
 import { initCommand } from './commands/init.js';
@@ -56,7 +56,16 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
       '--changed [base]',
       'only analyze files changed relative to a git ref (default: HEAD) plus untracked files',
     )
-    .option('--strict', 'fail on any finding (low and above) and on analysis failures/timeouts')
+    .option(
+      '--strict',
+      'fail on any finding (low and above, any confidence) and on analysis failures/timeouts',
+    )
+    .addOption(
+      new Option(
+        '--fail-on-confidence <level>',
+        'findings below this confidence do not fail the run (default: medium)',
+      ).choices(CONFIDENCES as unknown as string[]),
+    )
     .addOption(severity('--severity <level>', 'hide findings below this severity'))
     .addOption(
       severity(
@@ -106,8 +115,11 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
     .description('list available security rules, or show one rule in detail')
     .argument('[ruleId]', 'rule to describe')
     .option('--json', 'output as JSON')
+    .option('--test', "run custom rules' embedded examples (tests.vulnerable / tests.safe)")
+    .option('-c, --config <path>', 'path to a gmtest config file (for custom rules)')
+    .option('--allow-config-exec', 'allow loading gmtest.config.js/.ts (executes code from the project)')
     .action(async (ruleId: string | undefined, opts) => {
-      exitCode = await rulesCommand(ruleId, opts, { stdout });
+      exitCode = await rulesCommand(ruleId, opts, { stdout, stderr, cwd });
     });
 
   program
@@ -131,6 +143,11 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
     .option('-o, --output <path>', 'write the report to this file or directory')
     .addOption(severity('--severity <level>', 'hide findings below this severity'))
     .addOption(severity('--fail-on <level>', 'severity that marks the report as failed'))
+    .addOption(
+      new Option('--fail-on-confidence <level>', 'findings below this confidence do not fail').choices(
+        CONFIDENCES as unknown as string[],
+      ),
+    )
     .option('--strict', 'treat analysis failures as failures')
     .option('--no-color', 'disable colored output')
     .option('-v, --verbose', 'show full traces and coverage notes')

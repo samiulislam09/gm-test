@@ -199,6 +199,21 @@ describe('js/ssrf', () => {
 
 describe('js/open-redirect', () => {
   const rule = 'js/open-redirect';
+  it('accepts same-site paths with a fixed first segment, not a bare leading slash', async () => {
+    const f = await findingsFor(
+      rule,
+      app(
+        [
+          `app.get('/a', (req, res) => res.redirect('/pet/' + req.params.id));`,
+          `app.get('/b', (req, res) => res.redirect(\`/users/\${req.query.id}/edit\`));`,
+          `app.get('/c', (req, res) => res.redirect('/' + req.query.p));`,
+          `app.get('/d', (req, res) => res.redirect('//' + req.query.host + '/x'));`,
+        ].join('\n'),
+      ),
+      { dependencies: EXPRESS },
+    );
+    expect(f.map((x) => x.location.line).sort()).toEqual([6, 7]);
+  });
   it('accepts redirects to a fixed absolute origin', async () => {
     expect(
       await findingsFor(
@@ -286,5 +301,29 @@ describe('js/path-traversal', () => {
       { file: 'app/api/file/route.ts', dependencies: { next: '^15.0.0' } },
     );
     expect(f).toHaveLength(1);
+  });
+});
+
+describe('js/angular-bypass-security-trust', () => {
+  const rule = 'js/angular-bypass-security-trust';
+  it('flags bypassSecurityTrust* with non-literal values, in any project layout', async () => {
+    const f = await findingsFor(
+      rule,
+      [
+        `import { DomSanitizer } from '@angular/platform-browser';`,
+        `export class SearchResult {`,
+        `  constructor(private sanitizer: DomSanitizer) {}`,
+        `  show(q: string, rows: Array<{ description: string }>) {`,
+        `    const html = this.sanitizer.bypassSecurityTrustHtml(q);`,
+        `    for (const r of rows) (r as any).safe = this.sanitizer.bypassSecurityTrustHtml(r.description);`,
+        `    const url = this.sanitizer.bypassSecurityTrustResourceUrl('https://www.youtube.com/embed/x');`,
+        `    return [html, url];`,
+        `  }`,
+        `}`,
+      ].join('\n'),
+      { file: 'frontend/src/app/search.component.ts' },
+    );
+    expect(f.map((x) => x.location.line)).toEqual([5, 6]);
+    expect(f[0]).toMatchObject({ severity: 'medium', confidence: 'medium' });
   });
 });

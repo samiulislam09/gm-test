@@ -1,9 +1,13 @@
+import semver from 'semver';
 import ts from 'typescript';
 import type { RuleMeta } from '../../../core/types.js';
 import { TAINT_RULES } from '../rules-meta.js';
 import { objectProp, skipOuter, isBooleanLiteral, type ResolvedCallee } from '../ast.js';
 
-export type SinkKind =
+/** Sink kinds of built-in rules; custom rules use `custom:<rule id>`. */
+export type SinkKind = BuiltinSinkKind | `custom:${string}`;
+
+export type BuiltinSinkKind =
   | 'sql'
   | 'nosql'
   | 'command'
@@ -18,9 +22,11 @@ export type SinkKind =
   | 'regex'
   | 'mass-assignment'
   | 'idor'
-  | 'prototype-pollution';
+  | 'prototype-pollution'
+  | 'ldap'
+  | 'deserialization';
 
-export const ALL_SINK_KINDS: readonly SinkKind[] = [
+export const ALL_SINK_KINDS: readonly BuiltinSinkKind[] = [
   'sql',
   'nosql',
   'command',
@@ -36,6 +42,8 @@ export const ALL_SINK_KINDS: readonly SinkKind[] = [
   'mass-assignment',
   'idor',
   'prototype-pollution',
+  'ldap',
+  'deserialization',
 ];
 
 /** Category of an untrusted source; affects severity calibration. */
@@ -183,6 +191,7 @@ export function isPropagatorCall(c: ResolvedCallee): boolean {
       'Buffer.from',
       'Object.assign',
       'Object.keys',
+      'Promise.resolve',
       'Object.values',
       'Object.entries',
       'Array.from',
@@ -205,11 +214,100 @@ export function isPropagatorCall(c: ResolvedCallee): boolean {
       'posix',
       'win32',
     ].some((n) => c.path.includes(n));
-  if (c.module === 'util') return last === 'format';
+  if (lodashFunction(c) && LODASH_PROPAGATING.has(lodashFunction(c)!)) return true;
   if (c.module === 'url') return last === 'parse' || last === 'resolve' || last === 'format';
   if (c.module === 'querystring' || c.module === 'qs') return last === 'parse' || last === 'stringify';
   return false;
 }
+
+/**
+ * String formatting functions whose result is built from their arguments:
+ * - `pg`: pg-format `format(fmt, ...args)` — `%s` raw, `%L`/`%I` escaped for SQL (`withArray`: args in an array)
+ * - `sql-values`: sqlstring/mysql `format(sql, values)` — values escaped for SQL, `sql` itself raw
+ * - `printf`: util.format, sprintf-js, format-util — every argument inserted raw (`vsprintf`: args in an array)
+ */
+export type FormatModel = 'pg' | 'pg-array' | 'sql-values' | 'printf' | 'printf-array';
+
+export function formatModel(c: ResolvedCallee): FormatModel | undefined {
+  const p = c.path.join('.');
+  if (c.module === 'pg-format')
+    return p === '' || p === 'default' ? 'pg' : p === 'withArray' ? 'pg-array' : undefined;
+  if ((c.module === 'sqlstring' || c.module === 'mysql' || c.module === 'mysql2') && p === 'format')
+    return 'sql-values';
+  if (
+    !c.module &&
+    c.chain.length === 2 &&
+    c.chain[1] === 'format' &&
+    /conn|connection|pool|mysql|sqlstring/i.test(c.chain[0] ?? '')
+  )
+    return 'sql-values';
+  if (c.module === 'util' && p === 'format') return 'printf';
+  if (c.module === 'sprintf-js')
+    return p === 'sprintf' ? 'printf' : p === 'vsprintf' ? 'printf-array' : undefined;
+  if (c.module === 'format-util' && (p === '' || p === 'default')) return 'printf';
+  return undefined;
+}
+
+/** lodash/underscore function name for `_.trim(…)`, `import { trim } from 'lodash'` or `import trim from 'lodash/trim'`. */
+function lodashFunction(c: ResolvedCallee): string | undefined {
+  if (!c.module) return undefined;
+  if (['lodash', 'lodash-es', 'underscore'].includes(c.module))
+    return c.path.length === 1 ? c.path[0] : undefined;
+  const m = /^lodash(?:-es)?[/.]([a-zA-Z]+)$/.exec(c.module);
+  return m && (c.path.length === 0 || c.path[0] === 'default') ? m[1] : undefined;
+}
+
+/** lodash/underscore functions that copy properties from sources into the first argument. */
+const LODASH_COPY = new Set([
+  'merge',
+  'mergeWith',
+  'assign',
+  'assignIn',
+  'extend',
+  'defaults',
+  'defaultsDeep',
+]);
+
+/** `Object.assign(target, …sources)` or a lodash/underscore property copy into `target`. */
+export function isCopyMergeCall(c: ResolvedCallee): boolean {
+  if (!c.module && c.chain.join('.') === 'Object.assign') return true;
+  const fn = lodashFunction(c);
+  return !!fn && LODASH_COPY.has(fn);
+}
+
+/** lodash functions whose result contains (parts of) their input. */
+const LODASH_PROPAGATING = new Set([
+  'trim',
+  'trimStart',
+  'trimEnd',
+  'toLower',
+  'toUpper',
+  'lowerFirst',
+  'upperFirst',
+  'capitalize',
+  'pad',
+  'padStart',
+  'padEnd',
+  'repeat',
+  'replace',
+  'split',
+  'join',
+  'concat',
+  'toString',
+  'truncate',
+  'flatten',
+  'flattenDeep',
+  'compact',
+  'uniq',
+  'castArray',
+  'defaultTo',
+  'head',
+  'first',
+  'last',
+  'nth',
+  'values',
+  'toArray',
+]);
 
 // ---------------------------------------------------------------------------
 // Sanitizers & validators
@@ -238,6 +336,14 @@ const lastIs =
 const HTML_KINDS: SinkKind[] = ['xss-server', 'xss-dom', 'xss-react'];
 
 export const SANITIZERS: SanitizerSpec[] = [
+  {
+    label: 'LDAP escaping',
+    kinds: ['ldap'],
+    match: (c) =>
+      /^(escape(Filter(Value)?|Ldap\w*|DN|Dn)|ldapEscape\w*|sanitizeLdap\w*)$/.test(
+        c.chain[c.chain.length - 1] ?? '',
+      ),
+  },
   {
     label: 'numeric conversion',
     kinds: 'all',
@@ -307,12 +413,14 @@ export const SANITIZERS: SanitizerSpec[] = [
     label: 'SQL escaping',
     kinds: ['sql'],
     match: (c) =>
-      lastIs('escape', 'escapeId', 'escapeLiteral', 'escapeIdentifier', 'format')(c) &&
-      (c.module === 'mysql' ||
-        c.module === 'mysql2' ||
-        c.module === 'sqlstring' ||
-        c.module === 'pg-format' ||
-        /conn|connection|pool|client|db|mysql|sqlstring/i.test(c.chain[0] ?? '')),
+      // format() is not a sanitizer: see formatModel() (pg-format's %s inserts input raw).
+      (c.module === 'pg-format' && ['literal', 'ident'].includes(c.path.join('.'))) ||
+      (lastIs('escape', 'escapeId', 'escapeLiteral', 'escapeIdentifier')(c) &&
+        (c.module === 'mysql' ||
+          c.module === 'mysql2' ||
+          c.module === 'sqlstring' ||
+          c.module === 'pg-format' ||
+          /conn|connection|pool|client|db|mysql|sqlstring/i.test(c.chain[0] ?? ''))),
   },
   {
     label: 'shell quoting',
@@ -394,7 +502,51 @@ export interface SinkSpec {
 
 export interface SinkMatchContext {
   frameworks: ReadonlySet<string>;
+  /** Declared dependency ranges from the root manifest. */
+  dependencies: Readonly<Record<string, string>>;
 }
+
+const LDAP_CLIENTS = ['ldapjs', 'ldapts'];
+const usesLdap = (m: SinkMatchContext) => LDAP_CLIENTS.some((d) => d in m.dependencies);
+/** `search`/`bind` are common method names; only receivers named like an LDAP client count. */
+const LDAP_RECEIVER = /(^|\.)(\w*ldap\w*|\w*client|\w*conn(ection)?|directory|ad|dir)$/i;
+const isLdapCall = (c: ResolvedCallee, m: SinkMatchContext, methods: ReadonlySet<string>) =>
+  usesLdap(m) &&
+  c.chain.length >= 2 &&
+  methods.has(c.chain[c.chain.length - 1] ?? '') &&
+  LDAP_RECEIVER.test(c.chain.slice(0, -1).join('.'));
+const SEARCH_ONLY = new Set(['search']);
+const LDAP_DN_METHODS = new Set(['search', 'bind', 'add', 'del', 'modify', 'modifyDN', 'compare']);
+
+/** Major version of a declared dependency, or undefined when not declared / not a semver range. */
+function declaredMajor(m: SinkMatchContext, dep: string): number | undefined {
+  const range = m.dependencies[dep];
+  if (!range) return undefined;
+  try {
+    return semver.minVersion(range)?.major;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `yaml.load(s, { schema: yaml.JSON_SCHEMA })` — a schema without JS types. */
+function safeYamlSchema(call: ts.CallExpression | ts.NewExpression): boolean {
+  const schema = objectProp(call.arguments?.[1], 'schema');
+  return !!schema && /\b(FAILSAFE|JSON|CORE|SAFE)_SCHEMA\b/.test(schema.getText());
+}
+
+/** An LDAP search's filter: the `filter` option, or a string filter argument. */
+const ldapFilterFocus = (arg: ts.Expression): ts.Expression[] => {
+  const e = skipOuter(arg);
+  if (ts.isObjectLiteralExpression(e)) {
+    const f = objectProp(e, 'filter');
+    if (f) return [f];
+    // { filter } shorthand
+    const sh = e.properties.find((p) => ts.isShorthandPropertyAssignment(p) && p.name.text === 'filter');
+    return sh && ts.isShorthandPropertyAssignment(sh) ? [sh.name] : [];
+  }
+  return [arg];
+};
 
 const label = (text: string) => () => text;
 const chainLabel = (c: ResolvedCallee) => {
@@ -491,6 +643,11 @@ const NOSQL_METHODS = new Set([
   'exists',
   'distinct',
   'aggregate',
+  // Legacy collection API (MongoDB driver < 4, MarsDB, NeDB, mongojs, monk)
+  'update',
+  'remove',
+  'count',
+  'findAndModify',
 ]);
 
 const HTTP_CLIENT_METHODS = new Set([
@@ -598,14 +755,32 @@ export const SINKS: SinkSpec[] = [
         'SourceTextModule',
       ].includes(c.path.join('.')),
   },
+  // --- unsafe deserialization ---
   {
-    kind: 'code',
-    rule: TAINT_RULES.codeInjection,
+    kind: 'deserialization',
+    rule: TAINT_RULES.unsafeDeserialization,
     args: [0],
     label: chainLabel,
     match: (c) =>
       (c.module === 'node-serialize' || c.module === 'serialize-to-js' || c.module === 'funcster') &&
       /unserialize|deserialize/.test(c.path.join('.')),
+  },
+  {
+    // js-yaml < 4: load()/loadAll() use DEFAULT_FULL_SCHEMA, whose !!js/function tag runs code.
+    // js-yaml 4 removed JS types from load(); unsafeLoad() still needs an explicit unsafe schema to run code,
+    // but it is named for the risk and accepts any schema.
+    kind: 'deserialization',
+    rule: TAINT_RULES.unsafeDeserialization,
+    args: [0],
+    label: chainLabel,
+    match: (c, call, m) => {
+      if (c.module !== 'js-yaml') return false;
+      const fn = c.path.join('.');
+      if (fn === 'unsafeLoad' || fn === 'unsafeLoadAll') return true;
+      if (fn !== 'load' && fn !== 'loadAll') return false;
+      const major = declaredMajor(m, 'js-yaml');
+      return major !== undefined && major < 4 && !safeYamlSchema(call);
+    },
   },
   {
     kind: 'code',
@@ -721,6 +896,22 @@ export const SINKS: SinkSpec[] = [
       isResponseReceiver(c) &&
       ['sendFile', 'download', 'sendfile'].includes(c.chain[c.chain.length - 1] ?? '') &&
       !objectProp(call.arguments?.[1], 'root'),
+  },
+  // --- LDAP ---
+  {
+    kind: 'ldap',
+    rule: TAINT_RULES.ldapInjection,
+    args: [1],
+    focus: ldapFilterFocus,
+    label: chainLabel,
+    match: (c, _call, m) => isLdapCall(c, m, SEARCH_ONLY),
+  },
+  {
+    kind: 'ldap',
+    rule: TAINT_RULES.ldapInjection,
+    args: [0],
+    label: (c) => `${chainLabel(c)} distinguished name`,
+    match: (c, _call, m) => isLdapCall(c, m, LDAP_DN_METHODS),
   },
   // --- SSRF ---
   {

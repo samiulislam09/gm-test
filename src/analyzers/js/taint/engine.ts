@@ -56,9 +56,13 @@ import {
   SINKS,
   VALIDATION_SANITIZES,
   VALIDATOR_FN,
+  formatModel,
+  isCopyMergeCall,
   isPropagatorCall,
+  type FormatModel,
   isValidationCall,
   type SinkKind,
+  type SanitizerSpec,
   type SinkSpec,
   type SourceKind,
 } from './specs.js';
@@ -82,6 +86,11 @@ export interface Taint {
    * `Object.prototype` (key `__proto__`). Writing through it is prototype pollution.
    */
   protoRef?: boolean;
+  /**
+   * Per-property taint of an object literal with statically known keys. A key
+   * missing from the map falls back to the whole-object taint (conservative).
+   */
+  fields?: ReadonlyMap<string, Taint | undefined>;
 }
 
 export interface SinkHit {
@@ -113,11 +122,31 @@ interface RunCtx {
   conditional: number;
   fctx: FileCtx;
   handler?: ts.FunctionLikeDeclaration;
+  /** Function being summarized (summary mode), and the callback flows found in it. */
+  summaryFn?: ts.FunctionLikeDeclaration;
+  callbacks?: CallbackFlow[];
+  fieldWrites?: FieldFlow[];
 }
 
 interface Summary {
   hits: SinkHit[];
   returns?: Taint;
+  /** The function calls its own parameter `param` with the tainted value as argument `arg`. */
+  callbacks?: CallbackFlow[];
+  /** The tainted parameter is stored in a field of the enclosing class (`this.v = v`). */
+  fieldWrites?: FieldFlow[];
+}
+
+interface FieldFlow {
+  cls: ts.ClassLikeDeclaration;
+  field: string;
+  taint: Taint;
+}
+
+interface CallbackFlow {
+  param: number;
+  arg: number;
+  taint: Taint;
 }
 
 export class AnalysisTimeoutError extends Error {
@@ -168,7 +197,28 @@ export function union(a: Taint | undefined, b: Taint | undefined): Taint | undef
   merged.whole = !!(primary.whole && other.whole);
   if (primary.protoRef || other.protoRef) merged.protoRef = true;
   else delete merged.protoRef;
+  // Field maps survive a join only when both sides have one (e.g. an object updated in a branch).
+  if (primary.fields && other.fields) {
+    const fields = new Map<string, Taint | undefined>();
+    for (const k of new Set([...primary.fields.keys(), ...other.fields.keys()]))
+      fields.set(k, union(primary.fields.get(k), other.fields.get(k)));
+    merged.fields = fields;
+  } else delete merged.fields;
   return merged;
+}
+
+/** A value derived from `t` that is no longer the same object (string, array, copy). */
+function derived(t: Taint): Taint {
+  const out: Taint = { ...t, whole: false, shape: undefined };
+  delete out.fields;
+  return out;
+}
+
+/** Whole-object taint of an object literal with known per-property taints. */
+function objectTaint(fields: ReadonlyMap<string, Taint | undefined>): Taint | undefined {
+  let base: Taint | undefined;
+  for (const v of fields.values()) base = union(base, v && derived(v));
+  return base && { ...base, whole: false, shape: undefined, fields };
 }
 
 function trimSteps(steps: TraceStep[]): TraceStep[] {
@@ -181,6 +231,30 @@ export interface TaintEngineOptions {
   /** Project-relative path for a source file, or undefined if outside the scan scope. */
   relPath: (sf: ts.SourceFile) => string | undefined;
   frameworks: ReadonlySet<string>;
+  /** Sinks and sanitizers of user-defined rules (`rules.custom`). */
+  customSinks?: readonly SinkSpec[];
+  customSanitizers?: readonly SanitizerSpec[];
+  /** Declared dependency ranges (root manifest), for version-dependent sinks. */
+  dependencies?: Readonly<Record<string, string>>;
+  /** Heap facts discovered by a previous pass (see {@link HeapFacts}). */
+  heap?: HeapFacts;
+}
+
+/**
+ * Flow-insensitive facts about untrusted data stored in the heap, discovered
+ * while analyzing the whole program and applied in a following pass.
+ */
+export interface HeapFacts {
+  /** Request properties set from untrusted data (`req.cmd = req.query.c`); tainted on every request object. */
+  requestAttributes: ReadonlyMap<string, Taint>;
+  /** Class fields assigned untrusted data (`this.v = input`); `this.v` is tainted in every method of the class. */
+  classFields: ReadonlyMap<ts.ClassLikeDeclaration, ReadonlyMap<string, Taint>>;
+}
+
+export function heapFactCount(h: HeapFacts): number {
+  let n = h.requestAttributes.size;
+  for (const f of h.classFields.values()) n += f.size;
+  return n;
 }
 
 export class TaintEngine {
@@ -190,16 +264,40 @@ export class TaintEngine {
   private readonly inProgress = new Set<string>();
   private readonly nodeIds = new WeakMap<ts.Node, number>();
   private readonly recursiveMerge = new Map<ts.ParameterDeclaration, boolean>();
+  private readonly discoveredAttributes = new Map<string, Taint>();
+  private readonly sinks: readonly SinkSpec[];
+  private readonly sanitizers: readonly SanitizerSpec[];
+  /** Every sink kind in play, including custom rules' kinds ("sanitized for everything"). */
+  private readonly allKinds: readonly SinkKind[];
+  private readonly discoveredFields = new Map<ts.ClassLikeDeclaration, Map<string, Taint>>();
   private nextNodeId = 1;
   private summaryDepth = 0;
   private deadline = Infinity;
   private ops = 0;
 
   constructor(private readonly opts: TaintEngineOptions) {
+    this.sinks = [...SINKS, ...(opts.customSinks ?? [])];
+    this.sanitizers = [...SANITIZERS, ...(opts.customSanitizers ?? [])];
+    this.allKinds = [...ALL_KINDS, ...(opts.customSinks ?? []).map((s) => s.kind)];
     this.checker = opts.program.getTypeChecker();
   }
 
   /** Analyzes every function and top-level statement of one file and returns source→sink hits. */
+  /** Heap facts known to this engine plus those it discovered while analyzing. */
+  heapFacts(): HeapFacts {
+    const classFields = new Map<ts.ClassLikeDeclaration, Map<string, Taint>>();
+    for (const src of [this.opts.heap?.classFields ?? new Map(), this.discoveredFields])
+      for (const [cls, fields] of src)
+        classFields.set(cls, new Map([...(classFields.get(cls) ?? []), ...fields]));
+    return {
+      requestAttributes: new Map([
+        ...(this.opts.heap?.requestAttributes ?? []),
+        ...this.discoveredAttributes,
+      ]),
+      classFields,
+    };
+  }
+
   analyzeFile(sf: ts.SourceFile, timeoutMs: number): SinkHit[] {
     const fctx = this.fileCtx(sf);
     if (!fctx) return [];
@@ -482,7 +580,7 @@ export class TaintEngine {
           if (syms.length)
             return {
               symbols: syms,
-              kinds: ALL_KINDS,
+              kinds: [...this.allKinds],
               positive: eq ? positive : !positive,
               description: 'comparison with a constant',
             };
@@ -535,7 +633,8 @@ export class TaintEngine {
       }
       if (VALIDATOR_FN.test(name) || name === 'has') {
         const syms = e.arguments.flatMap((a) => this.taintedSymbols(a, env, false));
-        if (syms.length) return { symbols: syms, kinds: ALL_KINDS, positive, description: `${name}()` };
+        if (syms.length)
+          return { symbols: syms, kinds: [...this.allKinds], positive, description: `${name}()` };
       }
     }
     return undefined;
@@ -629,14 +728,38 @@ export class TaintEngine {
         );
       return;
     }
-    if ((ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) && t) {
-      // obj.x = tainted → obj is (weakly) tainted.
+    if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) {
       const chain = memberChain(e);
-      const root = chain && chain[0] !== 'this' ? rootIdentifier(e) : undefined;
-      if (root) {
-        const sym = this.symbolOf(root);
-        if (sym) env.set(sym, { ...t, shape: undefined, whole: false }, false);
+      if (chain?.[0] === 'this' && chain.length === 2 && t && !t.shape) {
+        this.recordFieldWrite(e, chain[1]!, t, ctx);
+        return;
       }
+      const root = chain && chain[0] !== 'this' ? rootIdentifier(e) : undefined;
+      const sym = root && this.symbolOf(root);
+      if (!sym) return;
+      const current = env.get(sym);
+      const prop = ts.isPropertyAccessExpression(e) ? e.name.text : stringValue(e.argumentExpression);
+      // req.x = untrusted (in middleware or a handler): later reads of req.x anywhere are untrusted.
+      if (current?.shape === 'request' && chain!.length === 2 && prop !== undefined) {
+        if (t && !t.shape && !REQUEST_TAINTED_PROPS.has(prop) && !this.discoveredAttributes.has(prop))
+          this.discoveredAttributes.set(
+            prop,
+            this.withStep(
+              derived(t),
+              this.step(e, ctx.fctx, 'propagation', `stored on the request as \`${chain!.join('.')}\``),
+            ),
+          );
+        return;
+      }
+      // obj.x = v on an object with known fields: update that field precisely.
+      if (current?.fields && chain!.length === 2 && prop !== undefined) {
+        const fields = new Map(current.fields);
+        fields.set(prop, ctx.conditional === 0 ? t : union(current.fields.get(prop), t));
+        env.set(sym, objectTaint(fields), true);
+        return;
+      }
+      // Otherwise obj.x = tainted → obj is (weakly) tainted as a whole.
+      if (t) env.set(sym, derived(t), false);
       return;
     }
     if (ts.isObjectLiteralExpression(e) || ts.isArrayLiteralExpression(e)) {
@@ -657,10 +780,17 @@ export class TaintEngine {
 
   /** Taint of `obj.prop` given taint of `obj`. */
   private memberTaint(t: Taint, prop: string, node: ts.Node, fctx: FileCtx): Taint | undefined {
-    if (!t.shape) return { ...t, whole: false };
+    if (t.fields?.has(prop)) return t.fields.get(prop);
+    if (!t.shape) return derived(t);
     const tainted = t.shape === 'request' ? REQUEST_TAINTED_PROPS.has(prop) : MESSAGE_TAINTED_PROPS.has(prop);
     const nested = t.shape === 'request' && REQUEST_NESTED_PROPS.has(prop);
-    if (!tainted && !nested) return undefined;
+    if (!tainted && !nested) {
+      const attr = t.shape === 'request' ? this.opts.heap?.requestAttributes.get(prop) : undefined;
+      return (
+        attr &&
+        this.withStep(attr, this.step(node, fctx, 'propagation', `read from the request as \`${prop}\``))
+      );
+    }
     const label = `${t.origin.label}.${prop}`;
     const origin: TaintOrigin = t.origin.type === 'source' ? { ...t.origin, label } : { ...t.origin, label };
     if (nested) return { ...t, origin };
@@ -917,9 +1047,20 @@ export class TaintEngine {
         if (shape) t.shape = shape;
         seeds.set(index, t);
       }
-      const ctx: RunCtx = { mode: 'summary', hits: [], returns: [], conditional: 0, fctx };
+      const ctx: RunCtx = {
+        mode: 'summary',
+        hits: [],
+        returns: [],
+        conditional: 0,
+        fctx,
+        summaryFn: fn,
+        callbacks: [],
+        fieldWrites: [],
+      };
       const ret = this.analyzeFunction(fn, new Env(), ctx, seeds);
       const summary: Summary = { hits: ctx.hits };
+      if (ctx.callbacks!.length) summary.callbacks = ctx.callbacks!;
+      if (ctx.fieldWrites!.length) summary.fieldWrites = ctx.fieldWrites!;
       if (
         ret &&
         ((index >= 0 && ret.origin.type === 'param' && ret.origin.index === index) ||
@@ -975,7 +1116,7 @@ export class TaintEngine {
     if (ts.isTemplateExpression(expr)) {
       let t: Taint | undefined;
       for (const span of expr.templateSpans) t = union(t, this.stringOperand(span.expression, env, ctx));
-      return t && this.fixedOrigin(expr, { ...t, whole: false, shape: undefined }, ctx);
+      return t && this.fixedOrigin(expr, derived(t), ctx);
     }
     if (ts.isTaggedTemplateExpression(expr)) {
       this.evalExpr(expr.tag, env, ctx);
@@ -1003,9 +1144,34 @@ export class TaintEngine {
     if (ts.isArrayLiteralExpression(expr)) {
       let t: Taint | undefined;
       for (const el of expr.elements) t = union(t, this.evalExpr(el, env, ctx));
-      return t && { ...t, whole: false, shape: undefined };
+      return t && derived(t);
     }
     if (ts.isObjectLiteralExpression(expr)) {
+      // Statically keyed literal: track each property separately.
+      if (
+        expr.properties.every(
+          (p) =>
+            (ts.isPropertyAssignment(p) && propName(p.name) !== undefined) ||
+            ts.isShorthandPropertyAssignment(p) ||
+            isFunctionLike(p),
+        )
+      ) {
+        const fields = new Map<string, Taint | undefined>();
+        for (const p of expr.properties) {
+          if (ts.isPropertyAssignment(p))
+            fields.set(propName(p.name)!, this.evalExpr(p.initializer, env, ctx));
+          else if (ts.isShorthandPropertyAssignment(p)) {
+            const sym = this.symbolOf(p);
+            fields.set(p.name.text, sym ? env.get(sym) : undefined);
+          } else {
+            this.analyzeFunction(p as ts.FunctionLikeDeclaration, env, ctx);
+            const n = (p as ts.MethodDeclaration).name;
+            const key = n && propName(n);
+            if (key !== undefined) fields.set(key, undefined);
+          }
+        }
+        return objectTaint(fields);
+      }
       let t: Taint | undefined;
       for (const p of expr.properties) {
         if (ts.isPropertyAssignment(p)) t = union(t, this.evalExpr(p.initializer, env, ctx));
@@ -1057,6 +1223,10 @@ export class TaintEngine {
       if (text === 'process.argv' || (chain[0] === 'process' && chain[1] === 'argv')) {
         return this.sourceTaint(expr, ctx.fctx, 'process.argv', 'cli');
       }
+    }
+    if (ts.isPropertyAccessExpression(expr) && expr.expression.kind === ts.SyntaxKind.ThisKeyword) {
+      const ft = this.fieldTaint(expr, ctx);
+      if (ft) return ft;
     }
     const objT = this.evalExpr(expr.expression, env, ctx);
     let prop: string | undefined;
@@ -1110,7 +1280,7 @@ export class TaintEngine {
     }
     if (op === ts.SyntaxKind.PlusToken) {
       const t = union(this.stringOperand(expr.left, env, ctx), this.stringOperand(expr.right, env, ctx));
-      return t && this.fixedOrigin(expr, { ...t, whole: false, shape: undefined }, ctx);
+      return t && this.fixedOrigin(expr, derived(t), ctx);
     }
     const l = this.evalExpr(expr.left, env, ctx);
     const r = this.evalExpr(expr.right, env, ctx);
@@ -1132,7 +1302,7 @@ export class TaintEngine {
         ...keyT.steps,
         this.step(key, ctx.fctx, 'propagation', 'used as a property name (may select `__proto__`)'),
       ]),
-      sanitized: new Set(ALL_KINDS.filter((k) => k !== 'prototype-pollution')),
+      sanitized: new Set(this.allKinds.filter((k) => k !== 'prototype-pollution')),
       protoRef: true,
     };
   }
@@ -1228,6 +1398,22 @@ export class TaintEngine {
   private fixedOrigin(expr: ts.Expression, t: Taint, ctx: RunCtx): Taint {
     if (t.sanitized.has('ssrf') && t.sanitized.has('redirect')) return t;
     const prefix = this.constantPrefix(expr);
+    // '/pet/' + id: a path-absolute reference with a fixed first character after '/'
+    // always resolves on the current origin (unlike '/' + input → '//evil.example').
+    if (!t.sanitized.has('redirect') && SAME_SITE_PATH.test(prefix))
+      return {
+        ...t,
+        sanitized: new Set([...t.sanitized, 'redirect']),
+        steps: trimSteps([
+          ...t.steps,
+          this.step(
+            expr,
+            ctx.fctx,
+            'sanitizer',
+            `redirect target fixed to this site by \`${prefix.slice(0, 40)}\` (redirect)`,
+          ),
+        ]),
+      };
     if (!FIXED_ORIGIN.test(prefix)) return t;
     const origin = /^[^:]+:\/\/[^/?#\\]+/.exec(prefix)?.[0] ?? prefix;
     return {
@@ -1314,8 +1500,11 @@ export class TaintEngine {
         return t && !t.shape ? { ...t, whole: false } : undefined;
       }
     }
-    const fn = this.resolveFunction(expr.expression);
-    if (fn) return this.applySummaries(expr, fn, argTs, ctx);
+    const fn = this.resolveFunction(expr.expression) ?? this.resolveConstructor(expr.expression);
+    if (fn) {
+      const t = this.applySummaries(expr, fn, argTs, ctx);
+      return ts.isConstructorDeclaration(fn) ? undefined : t;
+    }
     return undefined;
   }
 
@@ -1345,10 +1534,17 @@ export class TaintEngine {
             { ...recvT, whole: false },
             this.step(call, ctx.fctx, 'propagation', `element passed to ${method}() callback`),
           )
-        : undefined;
+        : method === 'then' && recvT && !recvT.shape
+          ? this.withStep(
+              recvT,
+              this.step(call, ctx.fctx, 'propagation', 'resolved value passed to then() callback'),
+            )
+          : undefined;
     const argTs = call.arguments.map((a, i) =>
       this.evalArg(a, env, ctx, method === 'reduce' ? undefined : i === 0 ? elementSeed : undefined),
     );
+
+    this.recordCallbackFlow(callee, argTs, ctx);
 
     // Request-like methods: req.get('x'), await request.json(), c.req.query('id')
     if (recvT?.shape === 'request' && method && REQUEST_TAINTED_METHODS.has(method)) {
@@ -1367,7 +1563,7 @@ export class TaintEngine {
     const anyArg = () => argTs.reduce<Taint | undefined>((acc, t) => union(acc, t), undefined);
 
     if (c) {
-      const sanitizer = SANITIZERS.find((s) => s.match(c));
+      const sanitizer = this.sanitizers.find((s) => s.match(c));
       if (sanitizer) {
         const t = anyArg();
         if (!t || sanitizer.kinds === 'all') return undefined;
@@ -1405,15 +1601,29 @@ export class TaintEngine {
         }
       }
       this.checkSinks(call, c, argTs, env, ctx);
-      if (method && MASS_ASSIGNMENT_METHODS.has(method))
+      const copyMerge = isCopyMergeCall(c);
+      if (method && MASS_ASSIGNMENT_METHODS.has(method) && !copyMerge)
         this.checkMassAssignment(call, argTs, env, ctx, `${c.chain.join('.')}()`);
-      if (
-        c.chain.join('.') === 'Object.assign' ||
-        (c.module === 'lodash' && ['merge', 'assign', 'extend'].includes(c.path.join('.')))
-      ) {
+      if (copyMerge && call.arguments[0]) {
+        // Object.assign / _.merge(target, ...sources) mutate target: it now carries the sources' taint.
+        const added = argTs
+          .slice(1)
+          .reduce<Taint | undefined>((acc, t) => union(acc, t && derived(t)), undefined);
+        const root = rootIdentifier(skipOuter(call.arguments[0]));
+        const sym = root && this.symbolOf(root);
+        if (added && sym) env.set(sym, added, false);
+      }
+      if (copyMerge) {
         const target = call.arguments[0] && skipOuter(call.arguments[0]);
-        if (target && !(ts.isObjectLiteralExpression(target) && target.properties.length === 0)) {
+        const freshTarget =
+          !!target && ts.isObjectLiteralExpression(target) && target.properties.length === 0;
+        // Copying into an existing object (an entity, a model instance) assigns its fields.
+        if (target && !freshTarget)
           this.checkMassAssignment(call, [undefined, ...argTs.slice(1)], env, ctx, `${c.chain.join('.')}()`);
+        // Copying into a fresh object is a copy: it keeps "whole request body" for later sinks.
+        if (freshTarget) {
+          const copied = argTs.slice(1).reduce<Taint | undefined>((acc, t) => union(acc, t), undefined);
+          if (copied) return { ...copied, shape: undefined };
         }
       }
       if (
@@ -1433,6 +1643,9 @@ export class TaintEngine {
         this.checkIdor(call, c, env, ctx);
       }
     }
+
+    const fmt = c && formatModel(c);
+    if (fmt) return this.evalFormat(call, fmt, argTs, ctx);
 
     // Project functions: inter-procedural summaries.
     const fn = this.resolveFunction(call.expression);
@@ -1467,6 +1680,9 @@ export class TaintEngine {
           ctx,
         );
       }
+      for (const cb of summary.callbacks ?? []) this.applyCallbackFlow(call, cb, argT, callStep, ctx);
+      for (const fw of summary.fieldWrites ?? [])
+        this.discoverField(fw.cls, fw.field, this.combine(argT, callStep, fw.taint));
       if (summary.returns) {
         const combined = this.combine(argT, callStep, summary.returns);
         result = union(
@@ -1481,6 +1697,147 @@ export class TaintEngine {
     const own = this.summarize(fn, -1, undefined);
     if (own.returns) result = union(result, own.returns);
     return result;
+  }
+
+  /** `this.f = t`: untrusted data stored in a class field. Parameter taint is resolved at call sites. */
+  private recordFieldWrite(node: ts.Node, field: string, t: Taint, ctx: RunCtx): void {
+    const cls = enclosingClass(node);
+    if (!cls) return;
+    const value = this.withStep(
+      derived(t),
+      this.step(node, ctx.fctx, 'propagation', `stored in field \`this.${field}\``),
+    );
+    if (t.origin.type === 'source') this.discoverField(cls, field, value);
+    else if (ctx.fieldWrites && !ctx.fieldWrites.some((w) => w.cls === cls && w.field === field))
+      ctx.fieldWrites.push({ cls, field, taint: value });
+  }
+
+  private discoverField(cls: ts.ClassLikeDeclaration, field: string, t: Taint): void {
+    if (t.origin.type !== 'source' || this.opts.heap?.classFields.get(cls)?.has(field)) return;
+    let fields = this.discoveredFields.get(cls);
+    if (!fields) this.discoveredFields.set(cls, (fields = new Map()));
+    if (!fields.has(field)) fields.set(field, t);
+  }
+
+  /** `this.f` inside a class whose field `f` was found to hold untrusted data. */
+  private fieldTaint(expr: ts.PropertyAccessExpression, ctx: RunCtx): Taint | undefined {
+    const cls = enclosingClass(expr);
+    const t = cls && this.opts.heap?.classFields.get(cls)?.get(expr.name.text);
+    return (
+      t &&
+      this.withStep(t, this.step(expr, ctx.fctx, 'propagation', `read from field \`this.${expr.name.text}\``))
+    );
+  }
+
+  /** The constructor of a class referenced by `new X(...)`, when it is project code. */
+  private resolveConstructor(callee: ts.Expression): ts.ConstructorDeclaration | undefined {
+    let sym = this.symbolOf(ts.isPropertyAccessExpression(callee) ? callee.name : callee);
+    if (!sym) return undefined;
+    try {
+      if (sym.flags & ts.SymbolFlags.Alias) sym = this.checker.getAliasedSymbol(sym);
+    } catch {
+      return undefined;
+    }
+    for (const decl of sym.declarations ?? []) {
+      if (
+        !ts.isClassLike(decl) ||
+        decl.getSourceFile().isDeclarationFile ||
+        !this.fileCtx(decl.getSourceFile())
+      )
+        continue;
+      return decl.members.find(
+        (m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && !!m.body,
+      );
+    }
+    return undefined;
+  }
+
+  /**
+   * Result taint of a formatting call. Each argument's taint is included as its
+   * specifier inserts it: raw (`%s`, printf) or escaped for SQL (pg-format `%L`/`%I`,
+   * sqlstring values). The format string's own taint always flows through.
+   */
+  private evalFormat(
+    call: ts.CallExpression,
+    model: FormatModel,
+    argTs: Array<Taint | undefined>,
+    ctx: RunCtx,
+  ): Taint | undefined {
+    const escaped = (t: Taint | undefined, how: string): Taint | undefined =>
+      t && {
+        ...derived(t),
+        sanitized: new Set([...t.sanitized, 'sql']),
+        steps: trimSteps([...t.steps, this.step(call, ctx.fctx, 'sanitizer', `escaped for SQL by ${how}`)]),
+      };
+    const raw = (t: Taint | undefined) => t && derived(t);
+    let result = raw(argTs[0]);
+    const rest = argTs.slice(1);
+    if (model === 'printf' || model === 'printf-array') {
+      for (const t of rest) result = union(result, raw(t));
+      return result;
+    }
+    if (model === 'sql-values') {
+      for (const t of rest) result = union(result, escaped(t, 'format() placeholders'));
+      return result;
+    }
+    // pg-format: map specifiers to arguments when the format string is known.
+    const fmt = call.arguments[0] && this.constantString(skipOuter(call.arguments[0]));
+    if (fmt === undefined) {
+      for (const t of rest) result = union(result, raw(t));
+      return result;
+    }
+    const argFor = (i: number) => (model === 'pg-array' ? rest[0] : rest[i]);
+    let next = 0;
+    for (const m of fmt.matchAll(/%(?:(\d+)\$)?([sILQ%])/g)) {
+      if (m[2] === '%') continue;
+      const i = m[1] ? Number(m[1]) - 1 : next++;
+      const t = argFor(i);
+      result = union(result, m[2] === 's' ? raw(t) : escaped(t, `pg-format %${m[2]}`));
+    }
+    return result;
+  }
+
+  /** In a summary: `cb(x)` where `cb` is a parameter of the summarized function and `x` is tainted. */
+  private recordCallbackFlow(callee: ts.Expression, argTs: Array<Taint | undefined>, ctx: RunCtx): void {
+    const fn = ctx.summaryFn;
+    if (!fn || !ctx.callbacks || !ts.isIdentifier(callee)) return;
+    const decl = this.symbolOf(callee)?.valueDeclaration;
+    if (!decl || !ts.isParameter(decl) || decl.parent !== fn) return;
+    const param = fn.parameters.indexOf(decl);
+    argTs.forEach((t, arg) => {
+      if (t && t.origin.type === 'param' && !ctx.callbacks!.some((c) => c.param === param && c.arg === arg))
+        ctx.callbacks!.push({ param, arg, taint: t });
+    });
+  }
+
+  /** At a call site: continue a summarized callback flow into the function passed as that argument. */
+  private applyCallbackFlow(
+    call: ts.CallExpression | ts.NewExpression,
+    cb: CallbackFlow,
+    outer: Taint,
+    callStep: TraceStep,
+    ctx: RunCtx,
+  ): void {
+    const expr = call.arguments?.[cb.param];
+    if (!expr) return;
+    const e = skipOuter(expr);
+    const cbFn = ts.isArrowFunction(e) || ts.isFunctionExpression(e) ? e : this.resolveFunction(e);
+    if (!cbFn || cb.arg >= cbFn.parameters.length) return;
+    const passed = this.combine(outer, callStep, cb.taint);
+    const cbStep = this.step(
+      expr,
+      ctx.fctx,
+      'call',
+      `passed to ${functionName(cbFn) ? `callback ${functionName(cbFn)}()` : 'the callback'} as argument ${cb.arg + 1}`,
+    );
+    for (const h of this.summarize(cbFn, cb.arg, passed.shape).hits) {
+      const combined = this.combine(passed, cbStep, h.taint);
+      if (combined.sanitized.has(h.kind)) continue;
+      this.recordHit(
+        { ...h, taint: combined, interprocedural: true, handler: ctx.handler ?? h.handler },
+        ctx,
+      );
+    }
   }
 
   /** Joins a caller-side taint with a callee-side (parameter-origin) taint. */
@@ -1520,8 +1877,11 @@ export class TaintEngine {
     ctx: RunCtx,
   ): void {
     const args = call.arguments ?? ts.factory.createNodeArray<ts.Expression>();
-    for (const spec of SINKS) {
-      if (!spec.match(c, call, { frameworks: this.opts.frameworks })) continue;
+    for (const spec of this.sinks) {
+      if (
+        !spec.match(c, call, { frameworks: this.opts.frameworks, dependencies: this.opts.dependencies ?? {} })
+      )
+        continue;
       const indexes =
         spec.args === 'all'
           ? args.map((_, i) => i)
@@ -1543,7 +1903,15 @@ export class TaintEngine {
         }
         const targets = spec.focus ? spec.focus(arg) : [arg];
         for (const target of targets) {
-          const t = target === arg ? argTs[i] : this.evalExpr(target, env, ctx);
+          const t =
+            target === arg
+              ? argTs[i]
+              : ts.isShorthandPropertyAssignment(target.parent) && target.parent.name === target
+                ? (() => {
+                    const sym = this.symbolOf(target.parent);
+                    return sym ? env.get(sym) : undefined;
+                  })()
+                : this.evalExpr(target, env, ctx);
           if (!t || t.shape || t.sanitized.has(spec.kind)) continue;
           if (this.isNonStringType(target)) continue;
           this.recordHit(
@@ -1898,6 +2266,8 @@ const ALL_KINDS: SinkKind[] = [
   'mass-assignment',
   'idor',
   'prototype-pollution',
+  'ldap',
+  'deserialization',
 ];
 
 /**
@@ -1905,7 +2275,19 @@ const ALL_KINDS: SinkKind[] = [
  * authority may not contain `@` (userinfo tricks) or `\\` (treated as `/` by URL
  * parsers, so it is accepted as a delimiter, not as part of the host).
  */
+/** `/x…`: a path on the current origin. A second `/` or `\\` would make it protocol-relative. */
+const SAME_SITE_PATH = /^\/[^/\\\s]/;
+
 const FIXED_ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\\@\s]+[/?#\\]/i;
+
+/** The class whose `this` is in scope at `node` (arrow functions inherit `this`; other functions do not). */
+function enclosingClass(node: ts.Node): ts.ClassLikeDeclaration | undefined {
+  for (let n = node.parent; n; n = n.parent) {
+    if (ts.isClassLike(n)) return n;
+    if (isFunctionLike(n) && !ts.isArrowFunction(n) && !ts.isClassLike(n.parent)) return undefined;
+  }
+  return undefined;
+}
 
 function blockTerminates(st: ts.Statement): boolean {
   if (
