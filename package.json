@@ -1,6 +1,6 @@
 {
   "name": "@sawon19/gmtest",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "description": "Zero-AI, local-first application security testing toolkit for JavaScript and TypeScript projects. Run `gm test`.",
   "license": "MIT",
   "repository": {
