@@ -67,17 +67,27 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
     .addOption(
       new Option('--format <format>', 'report format').choices(REPORT_FORMATS as unknown as string[]),
     )
+    .addOption(new Option('--json', 'shorthand for --format json').conflicts(['format', 'sarif', 'html']))
+    .addOption(new Option('--sarif', 'shorthand for --format sarif').conflicts(['format', 'html']))
+    .addOption(new Option('--html', 'shorthand for --format html').conflicts(['format']))
     .option('-o, --output <path>', 'write the report to this file or directory')
     .option('-c, --config <path>', 'path to a gmtest config file')
     .option('--allow-config-exec', 'allow loading gmtest.config.js/.ts (executes code from the project)')
     .option('--online', 'enable network lookups (OSV vulnerability database) for dependency analysis')
+    .addOption(
+      new Option('--offline', 'disable all network lookups, even if the config enables them').conflicts(
+        'online',
+      ),
+    )
     .option('--no-cache', 'do not read or write the local cache (.gmtest/)')
     .option('--no-color', 'disable colored output')
     .option('-v, --verbose', 'verbose output: full traces, all coverage notes, version resolution')
     .option('-q, --quiet', 'only print the report')
     .action(async (pathArg: string | undefined, opts) => {
+      const { json, sarif, html, ...rest } = opts as { json?: boolean; sarif?: boolean; html?: boolean };
+      const shorthand = json ? 'json' : sarif ? 'sarif' : html ? 'html' : undefined;
       exitCode = await testCommand(
-        { ...opts, path: pathArg },
+        { ...rest, ...(shorthand ? { format: shorthand } : {}), path: pathArg },
         { cwd, stdout, stderr, ...(rc.launcher ? { launcher: rc.launcher } : {}) },
       );
     });

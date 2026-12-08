@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import semver from 'semver';
 import type { Analyzer, AnalyzerContext } from '../../core/analyzer.js';
-import { errorMessage } from '../../core/errors.js';
+import { ensureDir } from '../../cache/file-cache.js';
+import { CancelledError, errorMessage } from '../../core/errors.js';
 import { createFinding } from '../../core/finding.js';
 import {
   atLeast,
@@ -13,7 +14,7 @@ import {
   type Severity,
 } from '../../core/types.js';
 import { lineOfText, parseLockfile, type LockedPackage, type ParsedLockfile } from './lockfiles.js';
-import { OsvClient, type FetchFn } from './osv.js';
+import { DiskOsvCache, OsvClient, type FetchFn } from './osv.js';
 
 const ANALYZER_ID = 'dependencies';
 const A06 = 'A06:2021-Vulnerable and Outdated Components';
@@ -134,6 +135,8 @@ const SUPPORTED_LOCKS = [...NPM_LOCKS, 'pnpm-lock.yaml', 'yarn.lock'];
 
 export interface DependencyAnalyzerOptions {
   fetch?: FetchFn;
+  /** Backoff sleep for OSV retries (tests inject a no-op). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export function createDependencyAnalyzer(opts: DependencyAnalyzerOptions = {}): Analyzer {
@@ -330,7 +333,9 @@ async function runDependencyAnalysis(
   }
 
   if (online && enabled(DEP_RULES.vulnerable) && parsed.length) {
-    findings.push(...(await queryOsv(ctx, parsed, opts.fetch ?? (globalThis.fetch as unknown as FetchFn))));
+    findings.push(
+      ...(await queryOsv(ctx, parsed, opts.fetch ?? (globalThis.fetch as unknown as FetchFn), opts.sleep)),
+    );
   }
   return findings;
 }
@@ -339,6 +344,7 @@ async function queryOsv(
   ctx: AnalyzerContext,
   parsed: Array<{ file: DiscoveredFile; text: string; lock: ParsedLockfile }>,
   fetchFn: FetchFn,
+  sleep?: (ms: number) => Promise<void>,
 ): Promise<Finding[]> {
   const unique = new Map<
     string,
@@ -359,7 +365,9 @@ async function queryOsv(
       unique.set(id, entry);
     }
   }
-  const client = new OsvClient(fetchFn);
+  const stateDir = path.join(ctx.project.root, '.gmtest');
+  const cache = ctx.cache.enabled && ensureDir(stateDir) ? new DiskOsvCache(stateDir) : undefined;
+  const client = new OsvClient({ fetch: fetchFn, ...(cache ? { cache } : {}), ...(sleep ? { sleep } : {}) });
   ctx.logger.verbose(
     `dependencies: querying OSV for ${unique.size} package versions (names and versions only)`,
   );
@@ -370,10 +378,24 @@ async function queryOsv(
     );
     const idToPkg = new Map<string, string>();
     for (const [pv, ids] of hits) for (const id of ids) idToPkg.set(id, pv.slice(0, pv.lastIndexOf('@')));
-    const details = await client.getVulns(
-      [...idToPkg.keys()].slice(0, 1000),
+    const { vulns: details, failed } = await client.getVulns(
+      [...idToPkg.keys()],
       (id) => idToPkg.get(id),
       ctx.signal,
+    );
+    if (failed.length) {
+      // The package is known to be affected (querybatch said so); only the advisory text is missing.
+      // Findings are still reported below, so record the gap instead of hiding it.
+      const message = `details for ${failed.length} OSV advisory(ies) could not be fetched (${failed
+        .slice(0, 5)
+        .map((f) => f.id)
+        .join(', ')}${failed.length > 5 ? ', …' : ''}): ${failed[0]!.error}; their severity is unknown`;
+      ctx.logger.warn(message);
+      ctx.coverage.failure({ analyzer: ANALYZER_ID, message });
+    }
+    const st = client.stats();
+    ctx.logger.verbose(
+      `dependencies: OSV ${st.requests} request(s), ${st.retries} retr(ies), cache hits: ${st.queryCacheHits} queries, ${st.vulnCacheHits} advisories`,
     );
     const out: Finding[] = [];
     for (const [pv, ids] of hits) {
@@ -381,14 +403,17 @@ async function queryOsv(
       const w = entry.where[0]!;
       for (const id of ids) {
         const v = details.get(id);
-        if (!v) continue;
-        const cve = v.aliases.find((a) => a.startsWith('CVE-'));
-        const severity: Severity =
-          entry.dev && atLeast(v.severity, 'medium') ? lower(v.severity) : v.severity;
+        const cve = v?.aliases.find((a) => a.startsWith('CVE-'));
+        // Unknown severity is reported as medium — never inflated, and never dropped.
+        const base: Severity = v?.severity ?? 'medium';
+        const severity: Severity = entry.dev && atLeast(base, 'medium') ? lower(base) : base;
+        const what = v
+          ? `${v.summary}. ${v.fixedVersions.length ? `Fixed in ${v.fixedVersions.join(', ')}.` : 'No fixed version published.'}`
+          : 'Advisory details could not be fetched; severity unknown — see the advisory.';
         const finding = createFinding({
           rule: {
             ...DEP_RULES.vulnerable,
-            references: [`https://osv.dev/vulnerability/${v.id}`, ...v.references],
+            references: [`https://osv.dev/vulnerability/${id}`, ...(v?.references ?? [])],
           },
           location: {
             file: w.file.relPath,
@@ -396,7 +421,7 @@ async function queryOsv(
             column: 1,
           },
           evidence: {
-            message: `${entry.name}@${entry.version}: ${v.id}${cve ? ` (${cve})` : ''} — ${v.summary}. ${v.fixedVersions.length ? `Fixed in ${v.fixedVersions.join(', ')}.` : 'No fixed version published.'}${entry.dev ? ' Only used as a dev dependency.' : ''}`,
+            message: `${entry.name}@${entry.version}: ${id}${cve ? ` (${cve})` : ''} — ${what}${entry.dev ? ' Only used as a dev dependency.' : ''}`,
             snippet: `${entry.name}@${entry.version}`,
           },
           severity,
@@ -408,11 +433,18 @@ async function queryOsv(
     }
     return out;
   } catch (err) {
+    if (err instanceof CancelledError) throw err;
     const message = `OSV lookup failed: ${errorMessage(err)}`;
     ctx.logger.warn(message);
     ctx.coverage.failure({ analyzer: ANALYZER_ID, message });
     ctx.coverage.ruleAborted(DEP_RULES.vulnerable.id, ANALYZER_ID, message);
     return [];
+  } finally {
+    try {
+      cache?.save();
+    } catch (err) {
+      ctx.logger.verbose(`dependencies: could not save the OSV cache: ${errorMessage(err)}`);
+    }
   }
 }
 

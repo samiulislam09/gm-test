@@ -22,6 +22,14 @@ export interface ReportSummary {
   passed: boolean;
   /** Human readable reasons why the run failed. */
   failureReasons: string[];
+  /**
+   * False when any in-scope file or analysis stage was not fully analyzed. A
+   * run can pass (no blocking findings) and still be incomplete: zero findings
+   * then means "nothing found in what was analyzed", not "nothing to find".
+   */
+  analysisComplete: boolean;
+  /** Human readable reasons why the analysis is incomplete. Empty when complete. */
+  incompleteReasons: string[];
 }
 
 export interface ReportModel {
@@ -37,16 +45,8 @@ export function buildReportModel(result: ScanResult, opts: ReportOptions): Repor
   const failing = result.findings.filter((f) => atLeast(f.severity, opts.failOn));
   const reasons: string[] = [];
   if (failing.length) reasons.push(`${failing.length} finding(s) at or above "${opts.failOn}" severity`);
-  if (opts.strict) {
-    const s = result.coverage.summary;
-    const broken = s.filesParseFailed + s.filesAnalysisFailed + s.filesTimedOut;
-    if (broken > 0) reasons.push(`${broken} file(s) failed analysis or timed out (--strict)`);
-    if (s.filesPartiallyAnalyzed > 0)
-      reasons.push(`${s.filesPartiallyAnalyzed} file(s) only partially analyzed (--strict)`);
-    const failedAnalyzers = result.meta.analyzers.filter((a) => a.status === 'failed');
-    if (failedAnalyzers.length)
-      reasons.push(`analyzer failure: ${failedAnalyzers.map((a) => a.id).join(', ')} (--strict)`);
-  }
+  const gaps = analysisGaps(result);
+  if (opts.strict) for (const g of gaps) if (g.strict) reasons.push(`${g.reason} (--strict)`);
   return {
     result,
     findings: shown,
@@ -61,6 +61,41 @@ export function buildReportModel(result: ScanResult, opts: ReportOptions): Repor
       strict: opts.strict,
       passed: reasons.length === 0,
       failureReasons: reasons,
+      analysisComplete: gaps.length === 0,
+      incompleteReasons: gaps.map((g) => g.reason),
     },
   };
+}
+
+interface AnalysisGap {
+  reason: string;
+  /** Whether --strict fails the run on this gap. */
+  strict: boolean;
+}
+
+/** Everything that keeps a scan from being a complete analysis of the in-scope files. */
+function analysisGaps(result: ScanResult): AnalysisGap[] {
+  const s = result.coverage.summary;
+  const gaps: AnalysisGap[] = [];
+  const broken = s.filesParseFailed + s.filesAnalysisFailed + s.filesTimedOut;
+  if (broken > 0) gaps.push({ reason: `${broken} file(s) failed analysis or timed out`, strict: true });
+  if (s.filesPartiallyAnalyzed > 0)
+    gaps.push({ reason: `${s.filesPartiallyAnalyzed} file(s) only partially analyzed`, strict: true });
+  // Unsupported languages are a documented product limitation rather than a scan
+  // failure, so --strict does not fail on them (it would fail every polyglot repo).
+  if (s.filesUnsupported > 0)
+    gaps.push({
+      reason: `${s.filesUnsupported} file(s) in unsupported languages or formats (not analyzed for vulnerabilities)`,
+      strict: false,
+    });
+  const failedAnalyzers = result.meta.analyzers.filter((a) => a.status === 'failed');
+  if (failedAnalyzers.length)
+    gaps.push({ reason: `analyzer failure: ${failedAnalyzers.map((a) => a.id).join(', ')}`, strict: true });
+  // Project-level failures not tied to a file, e.g. a vulnerability database lookup.
+  // Per-file failures are already counted above; whole-analyzer crashes are listed by id.
+  const crashed = new Set(failedAnalyzers.map((a) => a.id));
+  for (const f of result.coverage.failures)
+    if (!f.file && !crashed.has(f.analyzer))
+      gaps.push({ reason: `${f.analyzer}: ${f.message}`, strict: true });
+  return gaps;
 }

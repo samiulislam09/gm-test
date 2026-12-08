@@ -146,10 +146,19 @@ export function renderTerminal(model: ReportModel, opts: TerminalOptions): strin
   for (const w of result.warnings) line(c.yellow(`warning: ${clean(w)}`));
 
   line();
-  if (summary.passed) {
-    line(c.green(`✔ Passed`) + c.dim(` (fails on: ${summary.failOn}${summary.strict ? ', strict' : ''})`));
-  } else {
+  const failsOn = c.dim(` (fails on: ${summary.failOn}${summary.strict ? ', strict' : ''})`);
+  if (!summary.passed) {
     line(c.red(`✖ Failed: ${summary.failureReasons.join('; ')}`));
+    if (!summary.analysisComplete)
+      line(c.yellow(`⚠ Analysis incomplete: ${clean(summary.incompleteReasons.join('; '))}`));
+  } else if (!summary.analysisComplete) {
+    line(c.yellow(`⚠ Passed with incomplete analysis`) + failsOn);
+    line(c.yellow(`  Not analyzed: ${clean(summary.incompleteReasons.join('; '))}`));
+    line(
+      c.dim('  Findings may exist in what was not analyzed. Use --strict to fail CI on incomplete analysis.'),
+    );
+  } else {
+    line(c.green(`✔ Passed`) + failsOn);
   }
   line(c.dim('A clean result means gmtest found no issues it can detect — not that the code is secure.'));
   return `${out.join('\n')}\n`;

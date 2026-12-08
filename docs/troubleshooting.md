@@ -33,8 +33,13 @@ get low confidence. Exclude fixture directories with `scan.exclude`, or raise
 (`// gmtest-ignore-next-line <rule> -- why`) or an `ignore` entry, and please
 report it with a minimal reproduction.
 
-**`OSV lookup failed`.** `--online` needs HTTPS access to `api.osv.dev`. The
-failure is reported in coverage; the rest of the scan is unaffected.
+**`OSV lookup failed`.** `--online` needs HTTPS access to `api.osv.dev`.
+Transient errors (network failures, HTTP 429/5xx) are retried three times with
+backoff before giving up. A failure is reported in coverage and the verdict
+becomes _Passed with incomplete analysis_ (or fails with `--strict`); it is
+never treated as "no known vulnerabilities". If only some advisory details could
+not be fetched, the affected packages are still reported with an unknown
+severity. Use `--full` to bypass `.gmtest/osv-cache.json`.
 
 **Stack trace for a bug report.** `GMTEST_DEBUG=1 gm test`.
 

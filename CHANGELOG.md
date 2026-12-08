@@ -4,9 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Completeness verdict: every report states whether the analysis was complete.
+  Scans with unanalyzed in-scope files, analyzer crashes or failed stages (e.g. OSV)
+  end with "⚠ Passed with incomplete analysis" instead of "✔ Passed". JSON
+  (`summary.analysisComplete`, `summary.incompleteReasons`; schema `1.1.0`), SARIF
+  (`runs[0].properties`) and HTML carry the same verdict. Exit codes are unchanged.
+- `--json`, `--sarif`, `--html` shorthands for `--format`; `--offline` to force
+  network lookups off regardless of configuration.
+- Local OSV cache (`.gmtest/osv-cache.json`; 12 h for version lookups, 7 days for advisories).
+
+### Fixed
+
+- OSV: paginated `querybatch` results (`next_page_token`) were ignored, so packages
+  with many advisories could be under-reported.
+- OSV: advisory details were capped at 1000 IDs without notice.
+- OSV: a single failed advisory lookup discarded every dependency finding; failures
+  are now per advisory, reported, and the package is still flagged.
+- OSV: transient network errors, HTTP 429 and 5xx are retried with exponential backoff.
+- `js/ssrf` / `js/open-redirect` false positive when a constant prefix fixes the
+  URL's scheme and host (`'https://api.example.com/u/' + id`), including through
+  variables and `const` identifiers.
+- `--strict` now also fails when a project-level stage (the OSV lookup) fails.
+- SARIF `informationUri` pointed at the wrong npm package.
+
 ## [1.0.5] - 2026-12-07
 
 ### Added
+
 - `gm` CLI: `test`, `init`, `rules`, `config`, `report`, `version`; `gmtest` alias executable.
 - Global installs delegate to a project-local installation (`--no-local` to opt out).
 - JavaScript/TypeScript analysis on the TypeScript Compiler API with framework-aware,

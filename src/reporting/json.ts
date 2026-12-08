@@ -1,6 +1,6 @@
 import type { ReportModel } from './model.js';
 
-export const JSON_SCHEMA_VERSION = '1.0.0';
+export const JSON_SCHEMA_VERSION = '1.1.0';
 
 /**
  * Stable machine-readable report. The shape is versioned by `schemaVersion`;

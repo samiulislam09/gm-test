@@ -35,6 +35,11 @@ are scanned for secrets only and lower the coverage percentage.
   and cannot see authorization done in gateways, policies or the data layer.
 - **Security headers / rate limiting** configured in a reverse proxy, CDN or
   API gateway are invisible to static analysis.
+- **Fixed-origin URLs are not SSRF / open-redirect findings.** When a constant
+  prefix pins the scheme and host (`'https://api.example.com/users/' + id`), the
+  input can only change the path, query or fragment, so no `js/ssrf` or
+  `js/open-redirect` finding is reported. Path manipulation on that fixed host
+  (e.g. `../admin` reaching a different endpoint of the same API) is not reported.
 - Taint analysis has a per-file time budget; very large generated files may time out (reported).
 
 ## Known false-positive scenarios

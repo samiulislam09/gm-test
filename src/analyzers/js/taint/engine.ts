@@ -933,7 +933,7 @@ export class TaintEngine {
     if (ts.isTemplateExpression(expr)) {
       let t: Taint | undefined;
       for (const span of expr.templateSpans) t = union(t, this.stringOperand(span.expression, env, ctx));
-      return t && { ...t, whole: false, shape: undefined };
+      return t && this.fixedOrigin(expr, { ...t, whole: false, shape: undefined }, ctx);
     }
     if (ts.isTaggedTemplateExpression(expr)) {
       this.evalExpr(expr.tag, env, ctx);
@@ -1065,13 +1065,67 @@ export class TaintEngine {
     }
     if (op === ts.SyntaxKind.PlusToken) {
       const t = union(this.stringOperand(expr.left, env, ctx), this.stringOperand(expr.right, env, ctx));
-      return t && { ...t, whole: false, shape: undefined };
+      return t && this.fixedOrigin(expr, { ...t, whole: false, shape: undefined }, ctx);
     }
     const l = this.evalExpr(expr.left, env, ctx);
     const r = this.evalExpr(expr.right, env, ctx);
     if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) return union(l, r);
     if (op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.CommaToken) return r;
     return undefined;
+  }
+
+  /**
+   * A string built behind a constant prefix that already fixes the scheme and
+   * host (`https://api.example.com/…`) cannot redirect a request or a browser to
+   * another origin: the input only controls path, query or fragment. Such strings
+   * are sanitized for SSRF and open redirects (not for other sinks).
+   */
+  private fixedOrigin(expr: ts.Expression, t: Taint, ctx: RunCtx): Taint {
+    if (t.sanitized.has('ssrf') && t.sanitized.has('redirect')) return t;
+    const prefix = this.constantPrefix(expr);
+    if (!FIXED_ORIGIN.test(prefix)) return t;
+    const origin = /^[^:]+:\/\/[^/?#\\]+/.exec(prefix)?.[0] ?? prefix;
+    return {
+      ...t,
+      sanitized: new Set([...t.sanitized, 'ssrf', 'redirect']),
+      steps: trimSteps([
+        ...t.steps,
+        this.step(
+          expr,
+          ctx.fctx,
+          'sanitizer',
+          `URL origin fixed by constant prefix \`${origin}\` (ssrf, redirect)`,
+        ),
+      ]),
+    };
+  }
+
+  /** The constant leading part of a string-building expression ('' when unknown). */
+  private constantPrefix(expr: ts.Expression): string {
+    const e = skipOuter(expr);
+    const whole = this.constantString(e);
+    if (whole !== undefined) return whole;
+    if (ts.isTemplateExpression(e)) {
+      let s = e.head.text;
+      for (const span of e.templateSpans) {
+        const v = this.constantString(skipOuter(span.expression));
+        if (v === undefined) return s;
+        s += v + span.literal.text;
+      }
+      return s;
+    }
+    if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      const left = this.constantString(skipOuter(e.left));
+      return left === undefined ? this.constantPrefix(e.left) : left + this.constantPrefix(e.right);
+    }
+    return '';
+  }
+
+  private constantString(e: ts.Expression): string | undefined {
+    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return e.text;
+    if (!ts.isIdentifier(e) && !ts.isPropertyAccessExpression(e)) return undefined;
+    const type = this.checker.getTypeAtLocation(e);
+    return type.isStringLiteral() ? type.value : undefined;
   }
 
   /** Operand of string building: a number/boolean-typed value cannot inject anything into the result. */
@@ -1697,6 +1751,13 @@ const ALL_KINDS: SinkKind[] = [
   'mass-assignment',
   'idor',
 ];
+
+/**
+ * `scheme://authority` followed by a path, query or fragment delimiter. The
+ * authority may not contain `@` (userinfo tricks) or `\\` (treated as `/` by URL
+ * parsers, so it is accepted as a delimiter, not as part of the host).
+ */
+const FIXED_ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\\@\s]+[/?#\\]/i;
 
 function blockTerminates(st: ts.Statement): boolean {
   if (
