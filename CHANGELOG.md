@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
   dotted-path setters, including across modules; `__proto__`/`constructor` key
   checks and blocklists are recognized as sanitizers. 88 rules in total.
 - `Object.keys()` now propagates taint (keys of an attacker-supplied object are attacker-controlled).
+- Taint now follows: promise `then()` callbacks and `Promise.resolve()`; callbacks
+  invoked by project helpers (`withVal(input, (x) => exec(x))`), inline or named,
+  across modules; request attributes set by middleware (`req.tenant = req.headers[…]`),
+  across modules; class fields assigned in constructors, setters or methods
+  (`this.v = input`); constructors called with `new`; `Object.assign(target, input)`.
 
 - Completeness verdict: every report states whether the analysis was complete.
   Scans with unanalyzed in-scope files, analyzer crashes or failed stages (e.g. OSV)
@@ -24,6 +29,9 @@ All notable changes to this project are documented here. The format follows
 - Local OSV cache (`.gmtest/osv-cache.json`; 12 h for version lookups, 7 days for advisories).
 
 ### Fixed
+
+- Object literals are tracked per property: `const o = { a: input, b: 'ls' }; exec(o.b)`
+  was reported as command injection.
 
 - OSV: paginated `querybatch` results (`next_page_token`) were ignored, so packages
   with many advisories could be under-reported.

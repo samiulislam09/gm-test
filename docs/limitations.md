@@ -28,8 +28,21 @@ are scanned for secrets only and lower the coverage percentage.
 - **Dynamic dispatch**: calls through computed properties, `call`/`apply`,
   dependency-injection containers other than NestJS constructor injection, and
   event emitters are not resolved.
-- **Object fields** are tracked coarsely: assigning a tainted value to `obj.a`
-  taints `obj` as a whole.
+- **Object properties** are tracked per property only for object literals with
+  static keys (`{ a: input, b: 'ls' }` → `o.b` is clean). Objects with spreads or
+  computed keys, nested properties (`o.a.b = …`) and arrays are tracked as a whole.
+- **Class fields** are tracked per class, not per instance: once any instance's
+  `this.f` receives untrusted data, `this.f` is treated as untrusted in every
+  method of that class. Fields read from outside the class (`obj.f`) and static
+  fields are not tracked.
+- **Request attributes** set by middleware (`req.x = untrusted`) are tracked by
+  property name across all request objects, regardless of route order or path.
+  Attributes stored under other names (Koa `ctx.state`, `res.locals`) are not tracked.
+- **Callbacks** are followed one level: a helper that calls its own callback
+  parameter is understood; a helper that forwards the callback to another helper is not.
+- Heap facts (request attributes, class fields) are discovered by repeating the
+  whole-program taint pass, at most 3 passes. Projects that store untrusted data
+  this way take up to 3× the taint-analysis time; others are unaffected.
 - **Authorization rules** (`js/sensitive-route-without-auth`, `js/potential-idor`)
   are heuristics: they look for middleware and ownership checks in the handler
   and cannot see authorization done in gateways, policies or the data layer.

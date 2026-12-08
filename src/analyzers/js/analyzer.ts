@@ -14,7 +14,13 @@ import { collectImports, lineSnippet, location, snippet } from './ast.js';
 import { collectFacts, emptyFacts, patternEvidence, runPatternChecks } from './patterns.js';
 import { buildProgram } from './program.js';
 import { JS_RULES, PATTERN_RULES, TAINT_RULES } from './rules-meta.js';
-import { AnalysisTimeoutError, TaintEngine, type SinkHit, type Taint } from './taint/engine.js';
+import {
+  AnalysisTimeoutError,
+  TaintEngine,
+  heapFactCount,
+  type HeapFacts,
+  type SinkHit,
+} from './taint/engine.js';
 
 /** Upper bound on whole-program taint passes (see request attribute discovery). */
 const MAX_TAINT_PASSES = 3;
@@ -106,15 +112,16 @@ export const javascriptAnalyzer: Analyzer = {
       }
     }
 
-    // Taint analysis runs over the whole program first. A pass can discover request
-    // attributes set by middleware from untrusted data (`req.tenant = req.headers[…]`);
-    // reads of those attributes elsewhere are only tainted in a later pass, so the
-    // analysis repeats (bounded) until no new attributes appear.
+    // Taint analysis runs over the whole program first. A pass can discover untrusted
+    // data stored in the heap — request attributes set by middleware
+    // (`req.tenant = req.headers[…]`) or class fields (`this.v = input`). Reads of those
+    // elsewhere are only tainted in a later pass, so the analysis repeats (bounded)
+    // until no new facts appear.
     const taintResults = new Map<DiscoveredFile, SinkHit[] | Error>();
     if (taintEnabled) {
-      let attributes = new Map<string, Taint>();
+      let heap: HeapFacts = { requestAttributes: new Map(), classFields: new Map() };
       for (let pass = 1; pass <= MAX_TAINT_PASSES; pass++) {
-        const engine = new TaintEngine({ ...engineOptions, requestAttributes: attributes });
+        const engine = new TaintEngine({ ...engineOptions, heap });
         taintResults.clear();
         let n = 0;
         for (const file of jsFiles) {
@@ -128,12 +135,12 @@ export const javascriptAnalyzer: Analyzer = {
             taintResults.set(file, err instanceof Error ? err : new Error(String(err)));
           }
         }
-        const found = engine.requestAttributes();
-        if (found.size === attributes.size) break;
+        const found = engine.heapFacts();
+        if (heapFactCount(found) === heapFactCount(heap)) break;
         ctx.logger.verbose(
-          `javascript: taint pass ${pass} found request attributes set from untrusted data: ${[...found.keys()].filter((k) => !attributes.has(k)).join(', ')}`,
+          `javascript: taint pass ${pass} found untrusted data stored in ${heapFactCount(found) - heapFactCount(heap)} request attribute(s)/class field(s); re-analyzing`,
         );
-        attributes = found;
+        heap = found;
         if (pass === MAX_TAINT_PASSES)
           ctx.logger.verbose('javascript: stopped after the maximum number of taint passes');
       }

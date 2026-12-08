@@ -121,6 +121,7 @@ interface RunCtx {
   /** Function being summarized (summary mode), and the callback flows found in it. */
   summaryFn?: ts.FunctionLikeDeclaration;
   callbacks?: CallbackFlow[];
+  fieldWrites?: FieldFlow[];
 }
 
 interface Summary {
@@ -128,6 +129,14 @@ interface Summary {
   returns?: Taint;
   /** The function calls its own parameter `param` with the tainted value as argument `arg`. */
   callbacks?: CallbackFlow[];
+  /** The tainted parameter is stored in a field of the enclosing class (`this.v = v`). */
+  fieldWrites?: FieldFlow[];
+}
+
+interface FieldFlow {
+  cls: ts.ClassLikeDeclaration;
+  field: string;
+  taint: Taint;
 }
 
 interface CallbackFlow {
@@ -218,12 +227,25 @@ export interface TaintEngineOptions {
   /** Project-relative path for a source file, or undefined if outside the scan scope. */
   relPath: (sf: ts.SourceFile) => string | undefined;
   frameworks: ReadonlySet<string>;
-  /**
-   * Request properties that some middleware sets from untrusted data
-   * (`req.cmd = req.query.c`), discovered by a previous pass. Reads of these
-   * properties on any request object are tainted.
-   */
-  requestAttributes?: ReadonlyMap<string, Taint>;
+  /** Heap facts discovered by a previous pass (see {@link HeapFacts}). */
+  heap?: HeapFacts;
+}
+
+/**
+ * Flow-insensitive facts about untrusted data stored in the heap, discovered
+ * while analyzing the whole program and applied in a following pass.
+ */
+export interface HeapFacts {
+  /** Request properties set from untrusted data (`req.cmd = req.query.c`); tainted on every request object. */
+  requestAttributes: ReadonlyMap<string, Taint>;
+  /** Class fields assigned untrusted data (`this.v = input`); `this.v` is tainted in every method of the class. */
+  classFields: ReadonlyMap<ts.ClassLikeDeclaration, ReadonlyMap<string, Taint>>;
+}
+
+export function heapFactCount(h: HeapFacts): number {
+  let n = h.requestAttributes.size;
+  for (const f of h.classFields.values()) n += f.size;
+  return n;
 }
 
 export class TaintEngine {
@@ -234,6 +256,7 @@ export class TaintEngine {
   private readonly nodeIds = new WeakMap<ts.Node, number>();
   private readonly recursiveMerge = new Map<ts.ParameterDeclaration, boolean>();
   private readonly discoveredAttributes = new Map<string, Taint>();
+  private readonly discoveredFields = new Map<ts.ClassLikeDeclaration, Map<string, Taint>>();
   private nextNodeId = 1;
   private summaryDepth = 0;
   private deadline = Infinity;
@@ -244,9 +267,16 @@ export class TaintEngine {
   }
 
   /** Analyzes every function and top-level statement of one file and returns source→sink hits. */
-  /** Request attributes known to this engine plus those it discovered while analyzing. */
-  requestAttributes(): Map<string, Taint> {
-    return new Map([...(this.opts.requestAttributes ?? []), ...this.discoveredAttributes]);
+  /** Heap facts known to this engine plus those it discovered while analyzing. */
+  heapFacts(): HeapFacts {
+    const classFields = new Map<ts.ClassLikeDeclaration, Map<string, Taint>>();
+    for (const src of [this.opts.heap?.classFields ?? new Map(), this.discoveredFields])
+      for (const [cls, fields] of src)
+        classFields.set(cls, new Map([...(classFields.get(cls) ?? []), ...fields]));
+    return {
+      requestAttributes: new Map([...(this.opts.heap?.requestAttributes ?? []), ...this.discoveredAttributes]),
+      classFields,
+    };
   }
 
   analyzeFile(sf: ts.SourceFile, timeoutMs: number): SinkHit[] {
@@ -680,6 +710,10 @@ export class TaintEngine {
     }
     if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) {
       const chain = memberChain(e);
+      if (chain?.[0] === 'this' && chain.length === 2 && t && !t.shape) {
+        this.recordFieldWrite(e, chain[1]!, t, ctx);
+        return;
+      }
       const root = chain && chain[0] !== 'this' ? rootIdentifier(e) : undefined;
       const sym = root && this.symbolOf(root);
       if (!sym) return;
@@ -731,7 +765,7 @@ export class TaintEngine {
     const tainted = t.shape === 'request' ? REQUEST_TAINTED_PROPS.has(prop) : MESSAGE_TAINTED_PROPS.has(prop);
     const nested = t.shape === 'request' && REQUEST_NESTED_PROPS.has(prop);
     if (!tainted && !nested) {
-      const attr = t.shape === 'request' ? this.opts.requestAttributes?.get(prop) : undefined;
+      const attr = t.shape === 'request' ? this.opts.heap?.requestAttributes.get(prop) : undefined;
       return (
         attr &&
         this.withStep(attr, this.step(node, fctx, 'propagation', `read from the request as \`${prop}\``))
@@ -1001,10 +1035,12 @@ export class TaintEngine {
         fctx,
         summaryFn: fn,
         callbacks: [],
+        fieldWrites: [],
       };
       const ret = this.analyzeFunction(fn, new Env(), ctx, seeds);
       const summary: Summary = { hits: ctx.hits };
       if (ctx.callbacks!.length) summary.callbacks = ctx.callbacks!;
+      if (ctx.fieldWrites!.length) summary.fieldWrites = ctx.fieldWrites!;
       if (
         ret &&
         ((index >= 0 && ret.origin.type === 'param' && ret.origin.index === index) ||
@@ -1167,6 +1203,10 @@ export class TaintEngine {
       if (text === 'process.argv' || (chain[0] === 'process' && chain[1] === 'argv')) {
         return this.sourceTaint(expr, ctx.fctx, 'process.argv', 'cli');
       }
+    }
+    if (ts.isPropertyAccessExpression(expr) && expr.expression.kind === ts.SyntaxKind.ThisKeyword) {
+      const ft = this.fieldTaint(expr, ctx);
+      if (ft) return ft;
     }
     const objT = this.evalExpr(expr.expression, env, ctx);
     let prop: string | undefined;
@@ -1424,8 +1464,11 @@ export class TaintEngine {
         return t && !t.shape ? { ...t, whole: false } : undefined;
       }
     }
-    const fn = this.resolveFunction(expr.expression);
-    if (fn) return this.applySummaries(expr, fn, argTs, ctx);
+    const fn = this.resolveFunction(expr.expression) ?? this.resolveConstructor(expr.expression);
+    if (fn) {
+      const t = this.applySummaries(expr, fn, argTs, ctx);
+      return ts.isConstructorDeclaration(fn) ? undefined : t;
+    }
     return undefined;
   }
 
@@ -1594,6 +1637,8 @@ export class TaintEngine {
         );
       }
       for (const cb of summary.callbacks ?? []) this.applyCallbackFlow(call, cb, argT, callStep, ctx);
+      for (const fw of summary.fieldWrites ?? [])
+        this.discoverField(fw.cls, fw.field, this.combine(argT, callStep, fw.taint));
       if (summary.returns) {
         const combined = this.combine(argT, callStep, summary.returns);
         result = union(
@@ -1608,6 +1653,47 @@ export class TaintEngine {
     const own = this.summarize(fn, -1, undefined);
     if (own.returns) result = union(result, own.returns);
     return result;
+  }
+
+  /** `this.f = t`: untrusted data stored in a class field. Parameter taint is resolved at call sites. */
+  private recordFieldWrite(node: ts.Node, field: string, t: Taint, ctx: RunCtx): void {
+    const cls = enclosingClass(node);
+    if (!cls) return;
+    const value = this.withStep(derived(t), this.step(node, ctx.fctx, 'propagation', `stored in field \`this.${field}\``));
+    if (t.origin.type === 'source') this.discoverField(cls, field, value);
+    else if (ctx.fieldWrites && !ctx.fieldWrites.some((w) => w.cls === cls && w.field === field))
+      ctx.fieldWrites.push({ cls, field, taint: value });
+  }
+
+  private discoverField(cls: ts.ClassLikeDeclaration, field: string, t: Taint): void {
+    if (t.origin.type !== 'source' || this.opts.heap?.classFields.get(cls)?.has(field)) return;
+    let fields = this.discoveredFields.get(cls);
+    if (!fields) this.discoveredFields.set(cls, (fields = new Map()));
+    if (!fields.has(field)) fields.set(field, t);
+  }
+
+  /** `this.f` inside a class whose field `f` was found to hold untrusted data. */
+  private fieldTaint(expr: ts.PropertyAccessExpression, ctx: RunCtx): Taint | undefined {
+    const cls = enclosingClass(expr);
+    const t = cls && this.opts.heap?.classFields.get(cls)?.get(expr.name.text);
+    return t && this.withStep(t, this.step(expr, ctx.fctx, 'propagation', `read from field \`this.${expr.name.text}\``));
+  }
+
+  /** The constructor of a class referenced by `new X(...)`, when it is project code. */
+  private resolveConstructor(callee: ts.Expression): ts.ConstructorDeclaration | undefined {
+    let sym = this.symbolOf(ts.isPropertyAccessExpression(callee) ? callee.name : callee);
+    if (!sym) return undefined;
+    try {
+      if (sym.flags & ts.SymbolFlags.Alias) sym = this.checker.getAliasedSymbol(sym);
+    } catch {
+      return undefined;
+    }
+    for (const decl of sym.declarations ?? []) {
+      if (!ts.isClassLike(decl) || decl.getSourceFile().isDeclarationFile || !this.fileCtx(decl.getSourceFile()))
+        continue;
+      return decl.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && !!m.body);
+    }
+    return undefined;
   }
 
   /** In a summary: `cb(x)` where `cb` is a parameter of the summarized function and `x` is tainted. */
@@ -2076,6 +2162,15 @@ const ALL_KINDS: SinkKind[] = [
  * parsers, so it is accepted as a delimiter, not as part of the host).
  */
 const FIXED_ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\\@\s]+[/?#\\]/i;
+
+/** The class whose `this` is in scope at `node` (arrow functions inherit `this`; other functions do not). */
+function enclosingClass(node: ts.Node): ts.ClassLikeDeclaration | undefined {
+  for (let n = node.parent; n; n = n.parent) {
+    if (ts.isClassLike(n)) return n;
+    if (isFunctionLike(n) && !ts.isArrowFunction(n) && !ts.isClassLike(n.parent)) return undefined;
+  }
+  return undefined;
+}
 
 function blockTerminates(st: ts.Statement): boolean {
   if (
