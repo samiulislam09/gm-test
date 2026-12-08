@@ -106,8 +106,11 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
     .description('list available security rules, or show one rule in detail')
     .argument('[ruleId]', 'rule to describe')
     .option('--json', 'output as JSON')
+    .option('--test', "run custom rules' embedded examples (tests.vulnerable / tests.safe)")
+    .option('-c, --config <path>', 'path to a gmtest config file (for custom rules)')
+    .option('--allow-config-exec', 'allow loading gmtest.config.js/.ts (executes code from the project)')
     .action(async (ruleId: string | undefined, opts) => {
-      exitCode = await rulesCommand(ruleId, opts, { stdout });
+      exitCode = await rulesCommand(ruleId, opts, { stdout, stderr, cwd });
     });
 
   program

@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
   objects selected by untrusted property names, recursive merge helpers and
   dotted-path setters, including across modules; `__proto__`/`constructor` key
   checks and blocklists are recognized as sanitizers.
+- Custom rules (`rules.custom` in gmtest.config.json): declarative data-flow rules
+  that run on the taint engine (sink, argument/property focus, sanitizers) and
+  call rules with argument and option conditions; `gm rules` lists them and
+  `gm rules --test` runs their embedded vulnerable/safe examples. See docs/custom-rules.md.
 - `js/ldap-injection` (CWE-90): untrusted input in ldapjs/ldapts search filters and DNs.
 - `js/unsafe-deserialization` (CWE-502): node-serialize/serialize-to-js/funcster, js-yaml 3.x
   `load()`/`loadAll()` without a safe schema, and `unsafeLoad()`.

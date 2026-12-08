@@ -4,7 +4,10 @@ import type { RuleMeta } from '../../../core/types.js';
 import { TAINT_RULES } from '../rules-meta.js';
 import { objectProp, skipOuter, isBooleanLiteral, type ResolvedCallee } from '../ast.js';
 
-export type SinkKind =
+/** Sink kinds of built-in rules; custom rules use `custom:<rule id>`. */
+export type SinkKind = BuiltinSinkKind | `custom:${string}`;
+
+export type BuiltinSinkKind =
   | 'sql'
   | 'nosql'
   | 'command'
@@ -23,7 +26,7 @@ export type SinkKind =
   | 'ldap'
   | 'deserialization';
 
-export const ALL_SINK_KINDS: readonly SinkKind[] = [
+export const ALL_SINK_KINDS: readonly BuiltinSinkKind[] = [
   'sql',
   'nosql',
   'command',

@@ -105,6 +105,7 @@ gm test --online               # also query OSV for known vulnerable dependencie
 gm test --json                 # shorthand for --format json (also --sarif, --html)
 gm init --script               # create gmtest.config.json and "npm run security"
 gm rules js/sql-injection      # explain a rule
+gm rules --test                # run the examples of your custom rules
 gm report --format json        # re-render the last scan
 ```
 
@@ -118,7 +119,14 @@ Exit codes: `0` passed · `1` findings at/above `failOn` (default `high`) or
 Full reference: [CLI](docs/cli.md) · [configuration](docs/configuration.md) ·
 [reports](docs/reporting.md) · [coverage](docs/coverage.md) ·
 [architecture](docs/architecture.md) · [limitations](docs/limitations.md) ·
-[troubleshooting](docs/troubleshooting.md) · [engineering audit & roadmap](docs/audit-2026-12.md).
+[troubleshooting](docs/troubleshooting.md) · [custom rules](docs/custom-rules.md) · [engineering audit & roadmap](docs/audit-2026-12.md).
+
+## Custom rules
+
+Add project-specific rules to `gmtest.config.json` — data-flow rules
+("untrusted input must not reach `billing.rawQuery()`") and call rules ("`sign()`
+without an `algorithm` option"). They are declarative, never executed as code,
+and testable with `gm rules --test`. See [custom rules](docs/custom-rules.md).
 
 ## Runtime protection (optional)
 

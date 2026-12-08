@@ -41,10 +41,15 @@ inside a monorepo the workspace root is used.
 Creates `gmtest.config.json`, adds `.gmtest/` to an existing `.gitignore`, and
 with `--script` adds `"security": "gm test"` to `package.json`.
 
-## `gm rules [ruleId] [--json]`
+## `gm rules [ruleId] [--json] [--test] [-c <config>]`
 
-Lists all rules, or prints one rule's description, severity, confidence,
-CWE/OWASP mapping, remediation, known false positives and references.
+Lists all rules, including the project's [custom rules](custom-rules.md), or
+prints one rule's description, severity, confidence, CWE/OWASP mapping,
+remediation, known false positives and references.
+
+`--test` runs the embedded examples of custom rules (all, or only `ruleId`) and
+exits with `1` when a vulnerable example produces no finding or a safe example
+produces one.
 
 ## `gm config [-c path] [--allow-config-exec]`
 

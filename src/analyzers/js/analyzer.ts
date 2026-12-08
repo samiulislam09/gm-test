@@ -13,6 +13,7 @@ import { atLeast } from '../../core/types.js';
 import { collectImports, lineSnippet, location, snippet } from './ast.js';
 import { collectFacts, emptyFacts, patternEvidence, runPatternChecks } from './patterns.js';
 import { buildProgram } from './program.js';
+import { CUSTOM_ANALYZER_ID, customTaintSpecs, runCustomCallRules } from './custom.js';
 import { JS_RULES, PATTERN_RULES, TAINT_RULES } from './rules-meta.js';
 import {
   AnalysisTimeoutError,
@@ -61,8 +62,20 @@ export const javascriptAnalyzer: Analyzer = {
         ctx.coverage.ruleSkipped(rule.id, ANALYZER_ID, 'no JavaScript/TypeScript files in scope');
       else ctx.coverage.ruleExecuted(rule.id, ANALYZER_ID);
     }
+    const customRules = ctx.config.rules.custom;
+    for (const rule of customRules) {
+      if (!ctx.isRuleEnabled(rule.id))
+        ctx.coverage.ruleSkipped(rule.id, CUSTOM_ANALYZER_ID, 'disabled by configuration');
+      else if (rule.match.type === 'taint' && !taintEnabled)
+        ctx.coverage.ruleSkipped(rule.id, CUSTOM_ANALYZER_ID, 'analysis.taintAnalysis is disabled');
+      else if (jsFiles.length === 0)
+        ctx.coverage.ruleSkipped(rule.id, CUSTOM_ANALYZER_ID, 'no JavaScript/TypeScript files in scope');
+      else ctx.coverage.ruleExecuted(rule.id, CUSTOM_ANALYZER_ID);
+    }
     if (jsFiles.length === 0) return [];
     const ruleActive = (id: string) => ctx.isRuleEnabled(id) && (taintEnabled || !TAINT_RULE_IDS.has(id));
+    const activeCustom = customRules.filter((r) => ctx.isRuleEnabled(r.id));
+    const customTaint = customTaintSpecs(activeCustom);
 
     // Whole-program cache: results depend on every JS/TS file, so the cache key is the hash of all of them.
     const hashes = new Map<string, string>();
@@ -102,6 +115,8 @@ export const javascriptAnalyzer: Analyzer = {
       relPath: relOf,
       frameworks,
       dependencies: ctx.project.dependencies,
+      customSinks: customTaint.sinks,
+      customSanitizers: customTaint.sanitizers,
     };
     const isTest = picomatch(ctx.config.scan.testPaths, { dot: true });
 
@@ -200,13 +215,11 @@ export const javascriptAnalyzer: Analyzer = {
             findings.push(hitToFinding(hit, testFile));
           }
         }
-        const reports = runPatternChecks({
-          sf,
-          imports: collectImports(sf),
-          facts,
-          isTestFile: testFile,
-          frameworks,
-        });
+        const imports = collectImports(sf);
+        const reports = [
+          ...runPatternChecks({ sf, imports, facts, isTestFile: testFile, frameworks }),
+          ...runCustomCallRules(sf, imports, activeCustom),
+        ];
         for (const r of reports) {
           if (!ruleActive(r.rule.id)) continue;
           const loc = location(r.node, sf, file.relPath);

@@ -59,6 +59,7 @@ import {
   isPropagatorCall,
   isValidationCall,
   type SinkKind,
+  type SanitizerSpec,
   type SinkSpec,
   type SourceKind,
 } from './specs.js';
@@ -227,6 +228,9 @@ export interface TaintEngineOptions {
   /** Project-relative path for a source file, or undefined if outside the scan scope. */
   relPath: (sf: ts.SourceFile) => string | undefined;
   frameworks: ReadonlySet<string>;
+  /** Sinks and sanitizers of user-defined rules (`rules.custom`). */
+  customSinks?: readonly SinkSpec[];
+  customSanitizers?: readonly SanitizerSpec[];
   /** Declared dependency ranges (root manifest), for version-dependent sinks. */
   dependencies?: Readonly<Record<string, string>>;
   /** Heap facts discovered by a previous pass (see {@link HeapFacts}). */
@@ -258,6 +262,10 @@ export class TaintEngine {
   private readonly nodeIds = new WeakMap<ts.Node, number>();
   private readonly recursiveMerge = new Map<ts.ParameterDeclaration, boolean>();
   private readonly discoveredAttributes = new Map<string, Taint>();
+  private readonly sinks: readonly SinkSpec[];
+  private readonly sanitizers: readonly SanitizerSpec[];
+  /** Every sink kind in play, including custom rules' kinds ("sanitized for everything"). */
+  private readonly allKinds: readonly SinkKind[];
   private readonly discoveredFields = new Map<ts.ClassLikeDeclaration, Map<string, Taint>>();
   private nextNodeId = 1;
   private summaryDepth = 0;
@@ -265,6 +273,9 @@ export class TaintEngine {
   private ops = 0;
 
   constructor(private readonly opts: TaintEngineOptions) {
+    this.sinks = [...SINKS, ...(opts.customSinks ?? [])];
+    this.sanitizers = [...SANITIZERS, ...(opts.customSanitizers ?? [])];
+    this.allKinds = [...ALL_KINDS, ...(opts.customSinks ?? []).map((s) => s.kind)];
     this.checker = opts.program.getTypeChecker();
   }
 
@@ -566,7 +577,7 @@ export class TaintEngine {
           if (syms.length)
             return {
               symbols: syms,
-              kinds: ALL_KINDS,
+              kinds: [...this.allKinds],
               positive: eq ? positive : !positive,
               description: 'comparison with a constant',
             };
@@ -619,7 +630,8 @@ export class TaintEngine {
       }
       if (VALIDATOR_FN.test(name) || name === 'has') {
         const syms = e.arguments.flatMap((a) => this.taintedSymbols(a, env, false));
-        if (syms.length) return { symbols: syms, kinds: ALL_KINDS, positive, description: `${name}()` };
+        if (syms.length)
+          return { symbols: syms, kinds: [...this.allKinds], positive, description: `${name}()` };
       }
     }
     return undefined;
@@ -1287,7 +1299,7 @@ export class TaintEngine {
         ...keyT.steps,
         this.step(key, ctx.fctx, 'propagation', 'used as a property name (may select `__proto__`)'),
       ]),
-      sanitized: new Set(ALL_KINDS.filter((k) => k !== 'prototype-pollution')),
+      sanitized: new Set(this.allKinds.filter((k) => k !== 'prototype-pollution')),
       protoRef: true,
     };
   }
@@ -1532,7 +1544,7 @@ export class TaintEngine {
     const anyArg = () => argTs.reduce<Taint | undefined>((acc, t) => union(acc, t), undefined);
 
     if (c) {
-      const sanitizer = SANITIZERS.find((s) => s.match(c));
+      const sanitizer = this.sanitizers.find((s) => s.match(c));
       if (sanitizer) {
         const t = anyArg();
         if (!t || sanitizer.kinds === 'all') return undefined;
@@ -1793,7 +1805,7 @@ export class TaintEngine {
     ctx: RunCtx,
   ): void {
     const args = call.arguments ?? ts.factory.createNodeArray<ts.Expression>();
-    for (const spec of SINKS) {
+    for (const spec of this.sinks) {
       if (
         !spec.match(c, call, { frameworks: this.opts.frameworks, dependencies: this.opts.dependencies ?? {} })
       )

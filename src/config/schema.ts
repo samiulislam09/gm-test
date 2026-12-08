@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SEVERITIES } from '../core/types.js';
+import { customRulesSchema } from './custom-rules.js';
 
 const severity = z.enum(SEVERITIES);
 
@@ -80,6 +81,8 @@ export const configSchema = z
         disable: z.array(z.string()).default([]),
         /** Per-rule severity overrides. */
         severity: z.record(z.string(), severity).default({}),
+        /** User-defined rules (declarative; see docs/custom-rules.md). */
+        custom: customRulesSchema,
       })
       .strict()
       .prefault({}),
