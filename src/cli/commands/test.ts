@@ -23,6 +23,7 @@ export interface TestOptions {
   config?: string;
   allowConfigExec?: boolean;
   online?: boolean;
+  offline?: boolean;
   cache?: boolean;
   color?: boolean;
   verbose?: boolean;
@@ -79,7 +80,7 @@ export async function testCommand(opts: TestOptions, io: CommandIO): Promise<num
       logger,
       overrideConfig: (c) => ({
         ...c,
-        analysis: { ...c.analysis, online: opts.online ? true : c.analysis.online },
+        analysis: { ...c.analysis, online: opts.offline ? false : opts.online ? true : c.analysis.online },
       }),
     });
   } finally {

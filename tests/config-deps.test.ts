@@ -298,7 +298,7 @@ describe('dependency analyzer', () => {
         },
       },
       {
-        analyzers: [createDependencyAnalyzer({ fetch: failing })],
+        analyzers: [createDependencyAnalyzer({ fetch: failing, sleep: async () => {} })],
         overrideConfig: (c) => ({ ...c, analysis: { ...c.analysis, online: true } }),
       },
     );

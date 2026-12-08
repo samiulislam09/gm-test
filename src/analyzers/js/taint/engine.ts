@@ -22,7 +22,7 @@
  * is a documented false-negative source.
  */
 import ts from 'typescript';
-import type { RuleMeta, TraceStep } from '../../../core/types.js';
+import type { Confidence, RuleMeta, TraceStep } from '../../../core/types.js';
 import {
   collectImports,
   isFunctionLike,
@@ -77,6 +77,11 @@ export interface Taint {
   whole?: boolean;
   /** Object-shaped sources: only certain properties are tainted (e.g. `req.query`, not `req.user`). */
   shape?: Shape;
+  /**
+   * The value was read with an attacker-chosen property name (`obj[input]`), so it may be
+   * `Object.prototype` (key `__proto__`). Writing through it is prototype pollution.
+   */
+  protoRef?: boolean;
 }
 
 export interface SinkHit {
@@ -91,6 +96,8 @@ export interface SinkHit {
   /** Entry handler containing the flow (used by the IDOR heuristic). */
   handler?: ts.FunctionLikeDeclaration;
   note?: string;
+  /** Overrides the rule's default confidence for this hit. */
+  confidence?: Confidence;
 }
 
 interface FileCtx {
@@ -159,6 +166,8 @@ export function union(a: Taint | undefined, b: Taint | undefined): Taint | undef
   if (!(primary.validated && other.validated)) delete merged.validated;
   if (primary.shape !== other.shape) delete merged.shape;
   merged.whole = !!(primary.whole && other.whole);
+  if (primary.protoRef || other.protoRef) merged.protoRef = true;
+  else delete merged.protoRef;
   return merged;
 }
 
@@ -180,6 +189,7 @@ export class TaintEngine {
   private readonly summaries = new Map<string, Summary>();
   private readonly inProgress = new Set<string>();
   private readonly nodeIds = new WeakMap<ts.Node, number>();
+  private readonly recursiveMerge = new Map<ts.ParameterDeclaration, boolean>();
   private nextNodeId = 1;
   private summaryDepth = 0;
   private deadline = Infinity;
@@ -460,6 +470,15 @@ export class TaintEngine {
               : undefined;
         if (lit) {
           const syms = this.taintedSymbols(lit, env, true);
+          const constant = stringValue(e.right) ?? stringValue(e.left);
+          // `if (key === '__proto__') continue;` protects the branch where the key is NOT the constant.
+          if (syms.length && constant !== undefined && PROTO_KEYS.has(constant))
+            return {
+              symbols: syms,
+              kinds: ['prototype-pollution'],
+              positive: eq ? !positive : positive,
+              description: `${constant} key check`,
+            };
           if (syms.length)
             return {
               symbols: syms,
@@ -503,12 +522,35 @@ export class TaintEngine {
           };
         }
       }
+      // BLOCKED.includes(key) / BLOCKED.has(key) with a blocklist containing '__proto__'.
+      if ((name === 'includes' || name === 'has') && ts.isPropertyAccessExpression(callee)) {
+        const syms = e.arguments[0] ? this.taintedSymbols(e.arguments[0], env, true) : [];
+        if (syms.length && this.listHasProtoKey(callee.expression))
+          return {
+            symbols: syms,
+            kinds: ['prototype-pollution'],
+            positive: !positive,
+            description: `${name}() blocklist check`,
+          };
+      }
       if (VALIDATOR_FN.test(name) || name === 'has') {
         const syms = e.arguments.flatMap((a) => this.taintedSymbols(a, env, false));
         if (syms.length) return { symbols: syms, kinds: ALL_KINDS, positive, description: `${name}()` };
       }
     }
     return undefined;
+  }
+
+  /** An array/Set literal (inline or a const) that lists `__proto__`. */
+  private listHasProtoKey(expr: ts.Expression): boolean {
+    let e = skipOuter(expr);
+    if (ts.isIdentifier(e)) {
+      const decl = this.symbolOf(e)?.valueDeclaration;
+      if (!decl || !ts.isVariableDeclaration(decl) || !decl.initializer) return false;
+      e = skipOuter(decl.initializer);
+    }
+    if (ts.isNewExpression(e) && e.arguments?.[0]) e = skipOuter(e.arguments[0]);
+    return ts.isArrayLiteralExpression(e) && e.elements.some((el) => stringValue(el) === '__proto__');
   }
 
   /** Tainted identifiers referenced in `expr`. When `direct`, only a bare identifier counts. */
@@ -933,7 +975,7 @@ export class TaintEngine {
     if (ts.isTemplateExpression(expr)) {
       let t: Taint | undefined;
       for (const span of expr.templateSpans) t = union(t, this.stringOperand(span.expression, env, ctx));
-      return t && { ...t, whole: false, shape: undefined };
+      return t && this.fixedOrigin(expr, { ...t, whole: false, shape: undefined }, ctx);
     }
     if (ts.isTaggedTemplateExpression(expr)) {
       this.evalExpr(expr.tag, env, ctx);
@@ -1018,13 +1060,15 @@ export class TaintEngine {
     }
     const objT = this.evalExpr(expr.expression, env, ctx);
     let prop: string | undefined;
+    let protoT: Taint | undefined;
     if (ts.isPropertyAccessExpression(expr)) prop = expr.name.text;
     else {
-      this.evalExpr(expr.argumentExpression, env, ctx);
+      const keyT = this.evalExpr(expr.argumentExpression, env, ctx);
       prop = stringValue(expr.argumentExpression);
+      if (prop === undefined) protoT = this.protoRefTaint(expr.argumentExpression, keyT, ctx);
     }
-    if (!objT) return undefined;
-    if (prop === undefined) return objT.shape ? undefined : { ...objT, whole: false };
+    if (!objT) return protoT;
+    if (prop === undefined) return union(objT.shape ? undefined : { ...objT, whole: false }, protoT);
     if (prop === 'length') return undefined;
     return this.memberTaint(objT, prop, expr, ctx.fctx);
   }
@@ -1048,6 +1092,7 @@ export class TaintEngine {
     if (op === ts.SyntaxKind.EqualsToken) {
       const rt = this.evalExpr(expr.right, env, ctx);
       this.checkAssignmentSink(expr, rt, env, ctx);
+      this.checkPrototypePollution(expr, rt, env, ctx);
       this.assignTo(expr.left, rt, env, ctx);
       return rt;
     }
@@ -1065,13 +1110,167 @@ export class TaintEngine {
     }
     if (op === ts.SyntaxKind.PlusToken) {
       const t = union(this.stringOperand(expr.left, env, ctx), this.stringOperand(expr.right, env, ctx));
-      return t && { ...t, whole: false, shape: undefined };
+      return t && this.fixedOrigin(expr, { ...t, whole: false, shape: undefined }, ctx);
     }
     const l = this.evalExpr(expr.left, env, ctx);
     const r = this.evalExpr(expr.right, env, ctx);
     if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) return union(l, r);
     if (op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.CommaToken) return r;
     return undefined;
+  }
+
+  /**
+   * `obj[key]` with an attacker-controlled string key may evaluate to `Object.prototype`.
+   * The result is only relevant to prototype pollution: it is sanitized for every other sink.
+   */
+  private protoRefTaint(key: ts.Expression, keyT: Taint | undefined, ctx: RunCtx): Taint | undefined {
+    if (!keyT || keyT.shape || keyT.sanitized.has('prototype-pollution') || this.isNonStringType(key))
+      return undefined;
+    return {
+      origin: keyT.origin,
+      steps: trimSteps([
+        ...keyT.steps,
+        this.step(key, ctx.fctx, 'propagation', 'used as a property name (may select `__proto__`)'),
+      ]),
+      sanitized: new Set(ALL_KINDS.filter((k) => k !== 'prototype-pollution')),
+      protoRef: true,
+    };
+  }
+
+  /**
+   * Prototype pollution sink: a write `R[K] = V` or `R.p = V` where `R` may be
+   * `Object.prototype` — read via an attacker-chosen key, or a parameter of a
+   * recursive merge that recurses with `R[key]` — and the key or value is attacker-controlled.
+   */
+  private checkPrototypePollution(
+    expr: ts.BinaryExpression,
+    valueT: Taint | undefined,
+    env: Env,
+    ctx: RunCtx,
+  ): void {
+    const left = skipOuter(expr.left);
+    if (!ts.isElementAccessExpression(left) && !ts.isPropertyAccessExpression(left)) return;
+    let keyT: Taint | undefined;
+    if (ts.isElementAccessExpression(left)) {
+      if (
+        stringValue(left.argumentExpression) === undefined &&
+        !this.isNonStringType(left.argumentExpression)
+      ) {
+        const k = this.evalExpr(left.argumentExpression, env, ctx);
+        if (k && !k.shape && !k.sanitized.has('prototype-pollution')) keyT = k;
+      }
+    }
+    const value =
+      valueT && !valueT.protoRef && !valueT.sanitized.has('prototype-pollution') ? valueT : undefined;
+    if (!keyT && !value) return;
+
+    let recvT = this.evalExpr(left.expression, env, ctx);
+    if (recvT && (!recvT.protoRef || recvT.sanitized.has('prototype-pollution'))) recvT = undefined;
+    let note: string | undefined;
+    if (!recvT && keyT && this.isRecursiveMergeTarget(left.expression)) {
+      recvT = keyT;
+      note =
+        'recursive merge: the function recurses into `target[key]`, which is `Object.prototype` for the key `__proto__`';
+    }
+    if (!recvT) return;
+    const t = keyT ?? value ?? recvT;
+    const label = 'a property write on an object selected by untrusted input';
+    const hit: SinkHit = {
+      rule: TAINT_RULES.prototypePollution,
+      kind: 'prototype-pollution',
+      node: expr,
+      file: ctx.fctx.file,
+      sf: ctx.fctx.sf,
+      taint: this.withSink(t, expr, ctx, label),
+      sinkLabel: label,
+      interprocedural: false,
+      // Both the selected object and the written key under attacker control is the exploitable shape.
+      confidence: keyT ? 'high' : 'medium',
+    };
+    if (note) hit.note = note;
+    this.recordHit(hit, ctx);
+  }
+
+  /** `target` is parameter i of F, and F calls itself with `target[...]` as argument i. */
+  private isRecursiveMergeTarget(recv: ts.Expression): boolean {
+    const id = skipOuter(recv);
+    if (!ts.isIdentifier(id)) return false;
+    const decl = this.symbolOf(id)?.valueDeclaration;
+    if (!decl || !ts.isParameter(decl) || !isFunctionLike(decl.parent)) return false;
+    const fn = decl.parent as ts.FunctionLikeDeclaration;
+    const cached = this.recursiveMerge.get(decl);
+    if (cached !== undefined) return cached;
+    const index = fn.parameters.indexOf(decl);
+    const paramSym = this.symbolOf(id);
+    let found = false;
+    const visit = (n: ts.Node): void => {
+      if (found) return;
+      if (ts.isCallExpression(n) && this.resolveFunction(n.expression) === fn) {
+        const arg = n.arguments[index] && skipOuter(n.arguments[index]!);
+        if (arg && ts.isElementAccessExpression(arg)) {
+          const base = skipOuter(arg.expression);
+          if (ts.isIdentifier(base) && this.symbolOf(base) === paramSym) found = true;
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    if (fn.body) visit(fn.body);
+    this.recursiveMerge.set(decl, found);
+    return found;
+  }
+
+  /**
+   * A string built behind a constant prefix that already fixes the scheme and
+   * host (`https://api.example.com/…`) cannot redirect a request or a browser to
+   * another origin: the input only controls path, query or fragment. Such strings
+   * are sanitized for SSRF and open redirects (not for other sinks).
+   */
+  private fixedOrigin(expr: ts.Expression, t: Taint, ctx: RunCtx): Taint {
+    if (t.sanitized.has('ssrf') && t.sanitized.has('redirect')) return t;
+    const prefix = this.constantPrefix(expr);
+    if (!FIXED_ORIGIN.test(prefix)) return t;
+    const origin = /^[^:]+:\/\/[^/?#\\]+/.exec(prefix)?.[0] ?? prefix;
+    return {
+      ...t,
+      sanitized: new Set([...t.sanitized, 'ssrf', 'redirect']),
+      steps: trimSteps([
+        ...t.steps,
+        this.step(
+          expr,
+          ctx.fctx,
+          'sanitizer',
+          `URL origin fixed by constant prefix \`${origin}\` (ssrf, redirect)`,
+        ),
+      ]),
+    };
+  }
+
+  /** The constant leading part of a string-building expression ('' when unknown). */
+  private constantPrefix(expr: ts.Expression): string {
+    const e = skipOuter(expr);
+    const whole = this.constantString(e);
+    if (whole !== undefined) return whole;
+    if (ts.isTemplateExpression(e)) {
+      let s = e.head.text;
+      for (const span of e.templateSpans) {
+        const v = this.constantString(skipOuter(span.expression));
+        if (v === undefined) return s;
+        s += v + span.literal.text;
+      }
+      return s;
+    }
+    if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      const left = this.constantString(skipOuter(e.left));
+      return left === undefined ? this.constantPrefix(e.left) : left + this.constantPrefix(e.right);
+    }
+    return '';
+  }
+
+  private constantString(e: ts.Expression): string | undefined {
+    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return e.text;
+    if (!ts.isIdentifier(e) && !ts.isPropertyAccessExpression(e)) return undefined;
+    const type = this.checker.getTypeAtLocation(e);
+    return type.isStringLiteral() ? type.value : undefined;
   }
 
   /** Operand of string building: a number/boolean-typed value cannot inject anything into the result. */
@@ -1674,6 +1873,8 @@ export class TaintEngine {
   }
 }
 
+const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 interface Guard {
   symbols: ts.Symbol[];
   kinds: SinkKind[];
@@ -1696,7 +1897,15 @@ const ALL_KINDS: SinkKind[] = [
   'regex',
   'mass-assignment',
   'idor',
+  'prototype-pollution',
 ];
+
+/**
+ * `scheme://authority` followed by a path, query or fragment delimiter. The
+ * authority may not contain `@` (userinfo tricks) or `\\` (treated as `/` by URL
+ * parsers, so it is accepted as a delimiter, not as part of the host).
+ */
+const FIXED_ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\\@\s]+[/?#\\]/i;
 
 function blockTerminates(st: ts.Statement): boolean {
   if (

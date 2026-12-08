@@ -39,7 +39,7 @@ describe('reporters', () => {
   it('JSON report is versioned and complete', async () => {
     const r = await scanProject({ files: VULN, dependencies: { express: '^4.0.0' } });
     const json = JSON.parse(render(buildReportModel(r, opts), 'json', { color: false, verbose: false }));
-    expect(json.schemaVersion).toBe('1.0.0');
+    expect(json.schemaVersion).toBe('1.1.0');
     expect(json.summary.passed).toBe(false);
     expect(json.findings[0]).toMatchObject({
       ruleId: 'js/command-injection',
@@ -122,6 +122,27 @@ describe('CLI', () => {
     const res = await cli(['test', '--no-cache', '--strict', '--format', 'json'], dir);
     expect(res.code).toBe(1);
     expect(JSON.parse(res.out).summary.failureReasons.join(' ')).toMatch(/strict/);
+  });
+
+  it('--json/--sarif/--html are shorthands for --format; conflicting flags are usage errors', async () => {
+    const dir = makeProject({ files: { 'src/a.ts': 'export const x = 1;' } });
+    expect(JSON.parse((await cli(['test', '--no-cache', '--json'], dir)).out).schemaVersion).toBe('1.1.0');
+    expect(JSON.parse((await cli(['test', '--no-cache', '--sarif'], dir)).out).version).toBe('2.1.0');
+    expect((await cli(['test', '--no-cache', '--html'], dir)).out).toMatch(/^<!doctype html>/i);
+    const both = await cli(['test', '--no-cache', '--json', '--format', 'sarif'], dir);
+    expect(both.code).toBe(2);
+    const net = await cli(['test', '--no-cache', '--online', '--offline'], dir);
+    expect(net.code).toBe(2);
+  });
+
+  it('--offline overrides analysis.online from the config', async () => {
+    const dir = makeProject({ files: {}, config: { analysis: { online: true } } });
+    const res = await cli(['test', '--no-cache', '--offline', '--json'], dir);
+    const rule = JSON.parse(res.out).coverage.rules.find(
+      (r: { ruleId: string }) => r.ruleId === 'deps/known-vulnerability',
+    );
+    expect(rule.status).toBe('skipped');
+    expect(rule.reason).toMatch(/offline/);
   });
 
   it('invalid config and unknown flags exit with 2', async () => {

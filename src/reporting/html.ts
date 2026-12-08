@@ -35,7 +35,8 @@ export function renderHtml(model: ReportModel): string {
 <header>
   <h1>gmtest Security Report</h1>
   <p class="meta">${e(result.meta.projectName)} · v${e(result.meta.version)} · ${e(result.meta.mode)} scan · ${e(result.meta.startedAt)} · ${(result.meta.durationMs / 1000).toFixed(1)}s</p>
-  <p class="status ${summary.passed ? 'pass' : 'fail'}">${summary.passed ? '✔ Passed' : `✖ Failed: ${e(summary.failureReasons.join('; '))}`}</p>
+  <p class="status ${!summary.passed ? 'fail' : summary.analysisComplete ? 'pass' : 'warn'}">${!summary.passed ? `✖ Failed: ${e(summary.failureReasons.join('; '))}` : summary.analysisComplete ? '✔ Passed' : '⚠ Passed with incomplete analysis'}</p>
+  ${summary.analysisComplete ? '' : `<p class="status warn">Not analyzed: ${e(summary.incompleteReasons.join('; '))}. Findings may exist in what was not analyzed.</p>`}
 </header>
 <main>
 <section class="cards">
@@ -148,11 +149,11 @@ function details(title: string, rows: string[], headers: string[]): string {
 const FILTER_SCRIPT = `(function(){var q=document.getElementById('q');var boxes=[].slice.call(document.querySelectorAll('input.sev'));var items=[].slice.call(document.querySelectorAll('.finding'));function apply(){var t=(q.value||'').toLowerCase();var on={};boxes.forEach(function(b){on[b.value]=b.checked;});items.forEach(function(it){var ok=on[it.getAttribute('data-sev')]&&(!t||it.getAttribute('data-search').indexOf(t)!==-1);it.style.display=ok?'':'none';});}q.addEventListener('input',apply);boxes.forEach(function(b){b.addEventListener('change',apply);});})();`;
 
 const STYLES = `
-:root{--bg:#fff;--fg:#1a1d21;--muted:#5d6670;--card:#f5f6f8;--border:#e1e4e8;--crit:#8e24aa;--high:#d32f2f;--med:#ef6c00;--low:#1565c0;--info:#607d8b;--ok:#2e7d32}
-@media (prefers-color-scheme:dark){:root{--bg:#15181c;--fg:#e6e8eb;--muted:#9aa4ae;--card:#1f2328;--border:#30363d}}
+:root{--bg:#fff;--fg:#1a1d21;--muted:#5d6670;--card:#f5f6f8;--border:#e1e4e8;--crit:#8e24aa;--high:#d32f2f;--med:#ef6c00;--low:#1565c0;--info:#607d8b;--ok:#2e7d32;--warn:#b26a00}
+@media (prefers-color-scheme:dark){:root{--bg:#15181c;--fg:#e6e8eb;--muted:#9aa4ae;--card:#1f2328;--border:#30363d;--warn:#f0a030}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 header,main{max-width:1100px;margin:0 auto;padding:16px}h1{margin:0 0 4px;font-size:22px}h2{font-size:18px;border-bottom:1px solid var(--border);padding-bottom:6px}
-.meta,small,.fp{color:var(--muted)}.status{font-weight:600}.pass{color:var(--ok)}.fail{color:var(--high)}
+.meta,small,.fp{color:var(--muted)}.status{font-weight:600}.pass{color:var(--ok)}.fail{color:var(--high)}.warn{color:var(--warn)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}.card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;align-items:center}.card .n{font-size:24px;font-weight:700}
 .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}#q{flex:1;min-width:200px;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--fg)}
 .finding{border:1px solid var(--border);border-left:4px solid var(--info);border-radius:6px;padding:10px 14px;margin:10px 0;background:var(--card)}

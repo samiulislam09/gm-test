@@ -6,6 +6,7 @@ const A03 = 'A03:2021-Injection';
 const A04 = 'A04:2021-Insecure Design';
 const A05 = 'A05:2021-Security Misconfiguration';
 const A07 = 'A07:2021-Identification and Authentication Failures';
+const A08 = 'A08:2021-Software and Data Integrity Failures';
 const A10 = 'A10:2021-Server-Side Request Forgery';
 
 const CS = 'https://cheatsheetseries.owasp.org/cheatsheets';
@@ -141,6 +142,27 @@ export const TAINT_RULES = {
     [
       `${CS}/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html`,
       'https://cwe.mitre.org/data/definitions/918.html',
+    ],
+  ),
+  prototypePollution: r(
+    'js/prototype-pollution',
+    'injection',
+    'high',
+    'high',
+    'Prototype pollution',
+    'An object property is written through a path chosen by untrusted input. With a key such as `__proto__` or ' +
+      '`constructor.prototype`, the write lands on `Object.prototype` and changes every object in the process — ' +
+      'which can bypass authorization checks (`user.isAdmin`), alter configuration, crash the server or, through ' +
+      'gadgets in libraries, lead to remote code execution.',
+    ['CWE-1321', 'CWE-915'],
+    [A08, A03],
+    'Reject the keys `__proto__`, `constructor` and `prototype` before using input as a property name, or only accept ' +
+      'keys from an allowlist. Store keyed user data in a `Map` or in objects created with `Object.create(null)`. ' +
+      'For deep merges use a maintained library version that blocks these keys, and validate input against a strict schema.',
+    [
+      `${CS}/Prototype_Pollution_Prevention_Cheat_Sheet.html`,
+      'https://cwe.mitre.org/data/definitions/1321.html',
+      'https://github.com/HoLyVieR/prototype-pollution-nsec18',
     ],
   ),
   openRedirect: r(

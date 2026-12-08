@@ -43,19 +43,19 @@ Coverage: 96.4% = (analyzed + 0.5 × partially analyzed) ÷ (discovered − excl
 
 ## What it checks
 
-| Area | Examples |
-|---|---|
-| Injection | SQL, NoSQL (operator injection, `$where`), OS command, code (`eval`, `Function`, `vm`, unsafe deserialization), template injection, RegExp injection |
-| XSS | reflected (`res.send`), DOM (`innerHTML`, `document.write`, jQuery), React `dangerouslySetInnerHTML`, `javascript:` URLs in JSX |
-| Network | SSRF, open redirects, disabled TLS verification, obsolete TLS, cleartext HTTP |
-| Auth & API | weak password hashing, plaintext password comparison, JWT `none`/decode-without-verify, insecure cookies/sessions, CORS, mass assignment, potential IDOR, sensitive routes without auth, auth routes without rate limiting, missing security headers, error disclosure, oversized bodies |
-| Files | path traversal, unrestricted uploads, predictable temp files, Zip Slip |
-| Crypto | MD5/SHA-1, DES/RC4/ECB, `Math.random()` for secrets, hardcoded keys |
-| Secrets | 16 provider patterns + entropy-filtered generic credentials, always redacted |
-| Infrastructure | Dockerfile, docker-compose, GitHub Actions (script injection, pwn requests, pinning), committed `.env` |
-| Dependencies | lockfile integrity, drift, git/http sources, install scripts; known CVEs via OSV with `--online` |
+| Area           | Examples                                                                                                                                                                                                                                                                                 |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Injection      | SQL, NoSQL (operator injection, `$where`), prototype pollution (incl. recursive merge and path-setter helpers), OS command, code (`eval`, `Function`, `vm`, unsafe deserialization), template injection, RegExp injection                                                                |
+| XSS            | reflected (`res.send`), DOM (`innerHTML`, `document.write`, jQuery), React `dangerouslySetInnerHTML`, `javascript:` URLs in JSX                                                                                                                                                          |
+| Network        | SSRF, open redirects, disabled TLS verification, obsolete TLS, cleartext HTTP                                                                                                                                                                                                            |
+| Auth & API     | weak password hashing, plaintext password comparison, JWT `none`/decode-without-verify, insecure cookies/sessions, CORS, mass assignment, potential IDOR, sensitive routes without auth, auth routes without rate limiting, missing security headers, error disclosure, oversized bodies |
+| Files          | path traversal, unrestricted uploads, predictable temp files, Zip Slip                                                                                                                                                                                                                   |
+| Crypto         | MD5/SHA-1, DES/RC4/ECB, `Math.random()` for secrets, hardcoded keys                                                                                                                                                                                                                      |
+| Secrets        | 16 provider patterns + entropy-filtered generic credentials, always redacted                                                                                                                                                                                                             |
+| Infrastructure | Dockerfile, docker-compose, GitHub Actions (script injection, pwn requests, pinning), committed `.env`                                                                                                                                                                                   |
+| Dependencies   | lockfile integrity, drift, git/http sources, install scripts; known CVEs via OSV with `--online`                                                                                                                                                                                         |
 
-See the full [rule catalog](docs/rules.md) (87 rules) and the honest
+See the full [rule catalog](docs/rules.md) (88 rules) and the honest
 [feature matrix](docs/feature-matrix.md) of what is implemented, partial and unsupported.
 
 ## How it works
@@ -101,11 +101,16 @@ gm test --changed              # only files changed vs HEAD (plus untracked)
 gm test --strict               # fail on any finding or incomplete analysis
 gm test --format sarif -o reports/   # GitHub Code Scanning
 gm test --format html -o reports/    # searchable HTML report
-gm test --online               # also query OSV for known vulnerable dependencies
+gm test --online               # also query OSV for known vulnerable dependencies (cached locally)
+gm test --json                 # shorthand for --format json (also --sarif, --html)
 gm init --script               # create gmtest.config.json and "npm run security"
 gm rules js/sql-injection      # explain a rule
 gm report --format json        # re-render the last scan
 ```
+
+A scan that could not analyze everything in scope ends with **⚠ Passed with
+incomplete analysis** and lists what was missed; zero findings never looks like
+a complete clean scan. Use `--strict` to fail CI in that case.
 
 Exit codes: `0` passed · `1` findings at/above `failOn` (default `high`) or
 `--strict` failures · `2` usage/config error · `3` internal error · `130` cancelled.
@@ -113,7 +118,7 @@ Exit codes: `0` passed · `1` findings at/above `failOn` (default `high`) or
 Full reference: [CLI](docs/cli.md) · [configuration](docs/configuration.md) ·
 [reports](docs/reporting.md) · [coverage](docs/coverage.md) ·
 [architecture](docs/architecture.md) · [limitations](docs/limitations.md) ·
-[troubleshooting](docs/troubleshooting.md).
+[troubleshooting](docs/troubleshooting.md) · [engineering audit & roadmap](docs/audit-2026-12.md).
 
 ## Runtime protection (optional)
 

@@ -159,10 +159,55 @@ describe('js/ssrf', () => {
     );
     expect(f).toHaveLength(0);
   });
+  it('accepts URLs whose scheme and host are fixed by a constant prefix', async () => {
+    const f = await findingsFor(
+      rule,
+      app(
+        [
+          `const API = 'https://api.example.com/v1/';`,
+          `app.get('/a', async (req, res) => { await fetch(\`https://api.example.com/users/\${encodeURIComponent(req.query.id)}\`); });`,
+          `app.get('/b', async (req, res) => { await axios.get('https://api.example.com/u/' + req.query.id); });`,
+          `app.get('/c', async (req, res) => { await fetch(API + req.query.id); });`,
+          `app.get('/d', async (req, res) => { const u = \`https://api.example.com/s?q=\${req.query.q}\`; await fetch(u + '&x=1'); });`,
+        ].join('\n'),
+        `import axios from 'axios';`,
+      ),
+      { dependencies: EXPRESS },
+    );
+    expect(f).toHaveLength(0);
+  });
+  it('still flags prefixes that leave the host open', async () => {
+    const f = await findingsFor(
+      rule,
+      app(
+        [
+          // host chosen by the user
+          `app.get('/a', async (req, res) => { await fetch('https://' + req.query.host + '/x'); });`,
+          // no path delimiter: "api.example.com" + ".evil.net" changes the host
+          `app.get('/b', async (req, res) => { await fetch('https://api.example.com' + req.query.p); });`,
+          // a fixed-origin string appended to user input does not fix the origin
+          `app.get('/c', async (req, res) => { const p = 'https://api.example.com/x'; await fetch(req.query.base + p); });`,
+          // userinfo trick: "https://api.example.com@" + "evil.net/" — no delimiter after the host
+          `app.get('/d', async (req, res) => { await fetch(\`https://api.example.com@\${req.query.h}\`); });`,
+        ].join('\n'),
+      ),
+      { dependencies: EXPRESS },
+    );
+    expect(f.map((x) => x.location.line).sort()).toEqual([4, 5, 6, 7]);
+  });
 });
 
 describe('js/open-redirect', () => {
   const rule = 'js/open-redirect';
+  it('accepts redirects to a fixed absolute origin', async () => {
+    expect(
+      await findingsFor(
+        rule,
+        app(`app.get('/r', (req, res) => res.redirect('https://shop.example.com/orders/' + req.query.id));`),
+        { dependencies: EXPRESS },
+      ),
+    ).toHaveLength(0);
+  });
   it('detects res.redirect with query input', async () => {
     expect(
       await findingsFor(rule, app(`app.get('/r', (req, res) => res.redirect(302, req.query.next));`), {

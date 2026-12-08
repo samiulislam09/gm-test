@@ -17,7 +17,8 @@ export type SinkKind =
   | 'xss-react'
   | 'regex'
   | 'mass-assignment'
-  | 'idor';
+  | 'idor'
+  | 'prototype-pollution';
 
 export const ALL_SINK_KINDS: readonly SinkKind[] = [
   'sql',
@@ -34,6 +35,7 @@ export const ALL_SINK_KINDS: readonly SinkKind[] = [
   'regex',
   'mass-assignment',
   'idor',
+  'prototype-pollution',
 ];
 
 /** Category of an untrusted source; affects severity calibration. */
@@ -180,6 +182,7 @@ export function isPropagatorCall(c: ResolvedCallee): boolean {
       'JSON.stringify',
       'Buffer.from',
       'Object.assign',
+      'Object.keys',
       'Object.values',
       'Object.entries',
       'Array.from',

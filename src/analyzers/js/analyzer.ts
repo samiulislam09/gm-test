@@ -209,7 +209,7 @@ function hitToFinding(hit: SinkHit, testFile: boolean): Finding {
   const origin = hit.taint.origin;
   const sourceLabel = origin.label;
   let severity = hit.rule.severity;
-  let confidence: Confidence = hit.rule.confidence;
+  let confidence: Confidence = hit.confidence ?? hit.rule.confidence;
   const notes: string[] = [];
 
   if (origin.type === 'source' && origin.kind === 'cli') {

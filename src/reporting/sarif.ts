@@ -58,7 +58,7 @@ export function renderSarif(model: ReportModel): string {
             name: 'gmtest',
             semanticVersion: result.meta.version,
             version: result.meta.version,
-            informationUri: 'https://www.npmjs.com/package/gmtest',
+            informationUri: 'https://www.npmjs.com/package/@sawon19/gmtest',
             rules,
           },
         },
@@ -73,6 +73,8 @@ export function renderSarif(model: ReportModel): string {
         results: findings.map((f) => sarifResult(f, index.get(f.ruleId)!)),
         properties: {
           coverage: result.coverage.summary,
+          analysisComplete: model.summary.analysisComplete,
+          incompleteReasons: model.summary.incompleteReasons,
         },
       },
     ],

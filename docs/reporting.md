@@ -12,12 +12,12 @@ any report, cache or log.
 
 ## Formats
 
-| Format | Use | Notes |
-|---|---|---|
-| `terminal` | Humans | Default. `--verbose` for full traces and references |
-| `json` | Automation | Versioned by `schemaVersion` (currently `1.0.0`); fields are only added in minor versions |
-| `sarif` | GitHub Code Scanning and other SARIF tools | SARIF 2.1.0 with code flows, `partialFingerprints`, `security-severity` |
-| `html` | Sharing | Single self-contained file; searchable and filterable by severity; strict CSP; works offline |
+| Format     | Use                                        | Notes                                                                                        |
+| ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `terminal` | Humans                                     | Default. `--verbose` for full traces and references                                          |
+| `json`     | Automation                                 | Versioned by `schemaVersion` (currently `1.1.0`); fields are only added in minor versions    |
+| `sarif`    | GitHub Code Scanning and other SARIF tools | SARIF 2.1.0 with code flows, `partialFingerprints`, `security-severity`                      |
+| `html`     | Sharing                                    | Single self-contained file; searchable and filterable by severity; strict CSP; works offline |
 
 ```bash
 gm test --format sarif --output gmtest.sarif
