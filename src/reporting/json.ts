@@ -24,7 +24,7 @@ export function renderJson(model: ReportModel): string {
     coverage: result.coverage,
     warnings: result.warnings,
     disclaimer:
-      'gmtest reports issues its analyzers can detect. A clean report is not proof that the application is secure; ' +
+      'taintscan reports issues its analyzers can detect. A clean report is not proof that the application is secure; ' +
       'see coverage for what was and was not analyzed.',
   };
   return `${JSON.stringify(report, null, 2)}\n`;

@@ -5,7 +5,7 @@ Every finding contains: rule ID, title, description, severity
 column, evidence message and code excerpt, source-to-sink trace (taint rules
 only — traces are recorded during analysis, never reconstructed), CWE and OWASP
 Top 10 mappings, remediation, references, a stable fingerprint, the analyzer,
-and the origin (`gmtest` or `external:<tool>`, e.g. `external:osv`).
+and the origin (`taintscan` or `external:<tool>`, e.g. `external:osv`).
 
 Secret values are redacted before they enter a finding, so they never appear in
 any report, cache or log.
@@ -20,20 +20,20 @@ any report, cache or log.
 | `html`     | Sharing                                    | Single self-contained file; searchable and filterable by severity; strict CSP; works offline |
 
 ```bash
-gm test --format sarif --output gmtest.sarif
-gm test --format html --output reports/      # reports/gmtest-report.html
-gm report --format html --output reports/    # re-render the last scan
+taintscan test --format sarif --output taintscan.sarif
+taintscan test --format html --output reports/      # reports/taintscan-report.html
+taintscan report --format html --output reports/    # re-render the last scan
 ```
 
 ### GitHub Code Scanning
 
 ```yaml
-- run: npx gm test --format sarif --output gmtest.sarif
+- run: npx taintscan test --format sarif --output taintscan.sarif
   continue-on-error: true
 - uses: github/codeql-action/upload-sarif@v3
   with:
-    sarif_file: gmtest.sarif
-    category: gmtest
+    sarif_file: taintscan.sarif
+    category: taintscan
 ```
 
 The job needs `permissions: security-events: write`.

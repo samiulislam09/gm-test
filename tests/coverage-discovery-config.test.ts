@@ -122,10 +122,20 @@ describe('configuration', () => {
     await expect(loadConfig(dir)).rejects.toThrow(/scan|report\.failOn/);
   });
   it('refuses to execute JS/TS config files without explicit consent', async () => {
-    const dir = makeProject({ files: { 'gmtest.config.js': 'export default {}' } });
+    const dir = makeProject({ files: { 'taintscan.config.js': 'export default {}' } });
     await expect(loadConfig(dir)).rejects.toThrow(/--allow-config-exec/);
     const loaded = await loadConfig(dir, { allowConfigExec: true });
     expect(loaded.config.report.failOn).toBe('high');
+  });
+  it('still accepts the config file name and ignore comment from before the rename', async () => {
+    const r = await scanProject({
+      files: {
+        'gmtest.config.json': JSON.stringify({ rules: { disable: ['js/code-injection'] } }),
+        'src/a.js': `const { exec } = require('child_process');\n// gmtest-ignore-next-line js/command-injection -- trusted\nexec('ls ' + process.argv[2]);\neval(process.argv[3]);`,
+      },
+    });
+    expect(r.suppressed).toHaveLength(1);
+    expect(r.findings.filter((x) => /injection/.test(x.ruleId))).toHaveLength(0);
   });
   it('requires a reason for ignore entries', async () => {
     const dir = makeProject({ files: {}, config: { ignore: [{ ruleId: 'js/sql-injection' }] } });
@@ -134,7 +144,7 @@ describe('configuration', () => {
   it('inline and config suppressions are reported, not silently dropped', async () => {
     const r = await scanProject({
       files: {
-        'src/a.js': `const { exec } = require('child_process');\n// gmtest-ignore-next-line js/command-injection -- argv is trusted here\nexec('ls ' + process.argv[2]);\nexec('cat ' + process.argv[3]);`,
+        'src/a.js': `const { exec } = require('child_process');\n// taintscan-ignore-next-line js/command-injection -- argv is trusted here\nexec('ls ' + process.argv[2]);\nexec('cat ' + process.argv[3]);`,
       },
       config: { ignore: [{ ruleId: 'js/command-injection', path: 'nothing/**', reason: 'n/a' }] },
     });

@@ -2,7 +2,8 @@
 
 ## Supported
 
-- **Languages**: JavaScript and TypeScript (`.js .jsx .mjs .cjs .ts .tsx .mts .cts`).
+- **Languages**: JavaScript and TypeScript (`.js .jsx .mjs .cjs .ts .tsx .mts .cts`), and the
+  scripts of Vue, Svelte and Astro components.
 - **Frameworks with dedicated source modeling**: Express, Koa (incl. `@koa/router`),
   Fastify, Hono, Next.js (App Router route handlers, pages, server actions, Pages
   API routes), NestJS (parameter decorators, injected services), React (JSX),
@@ -15,14 +16,16 @@
 ## Not supported (reported as unsupported)
 
 Python, Go, Java, Kotlin, PHP, C#, Ruby, Rust, Swift, Scala, C/C++, shell,
-Terraform/HCL, SQL files, Vue/Svelte/Astro single-file components. Their files
-are scanned for secrets only and lower the coverage percentage.
+Terraform/HCL and SQL files. They are scanned for secrets only and lower the coverage percentage.
 
 ## Known limitations (false negatives)
 
-- **Unknown library functions do not propagate taint.** `const x = lib.transform(req.query.q)`
-  is not tainted unless `transform` is a known propagator or a project function.
-  This keeps false positives low at the cost of missing some flows. Modeled
+- **Component templates**: only raw HTML bindings (`v-html`, `{@html}`, `set:html`) are checked in
+  the markup of Vue, Svelte and Astro components. Values are not followed from the script into the
+  template or between components through props.
+- **Unknown library functions** carry taint only when their name says that they reshape a string
+  (`trim`, `camelCase`, `marked.parse`); those findings have `low` confidence. For any other
+  function (`const x = lib.transform(req.query.q)`) the flow is lost. Modeled
   libraries: `util.format`, sprintf-js, format-util, pg-format (per specifier:
   `%s` raw, `%L`/`%I` escaped), sqlstring/mysql `format()` (values escaped, SQL
   string raw), lodash/underscore string and array helpers, `path`, `url`,
@@ -31,11 +34,20 @@ are scanned for secrets only and lower the coverage percentage.
   an execution sink (command, code, SQL, template, deserialization, custom
   rules). Paths, URLs and output built from arguments are how CLIs and build
   scripts work: whoever passes the arguments already controls the process.
-- **No modeling of persisted data**: stored XSS / second-order injection
-  (data written to a database, read back later) is not detected.
-- **Dynamic dispatch**: calls through computed properties, `call`/`apply`,
-  dependency-injection containers other than NestJS constructor injection, and
-  event emitters are not resolved.
+- **Persisted data** is followed from a database read into HTML (`js/stored-xss`, including
+  `dangerouslySetInnerHTML`) and into quoted SQL values (`"… name = '" + row.name + "'"`, `low`
+  confidence). Unquoted SQL values are assumed to be numeric ids. Other second-order injection,
+  such as stored values used in shell commands, is not detected.
+- **Dynamic dispatch**: calls through computed properties with a dynamic name and
+  dependency-injection containers other than NestJS constructor injection are not resolved.
+  `fn.call()`, `fn.apply(self, [..])` and `const f = fn.bind()` on library functions are.
+- **Event emitters** are followed when `emit` and `on` use the same variable, field or class and
+  a constant event name. Sockets are excluded, because their `emit` sends to the other side.
+- **ReDoS**: nested repetition and overlapping single-character alternatives in regular
+  expression literals are detected; polynomial backtracking and `new RegExp('…')` are not.
+- **Log injection** covers strings built from input and passed to `console`, `logger` or `log`.
+  It is an `info` finding, hidden unless `--severity info` is used.
+- **HTTP header injection** is not reported: Node.js rejects line breaks in header values.
 - **Object properties** are tracked per property only for object literals with
   static keys (`{ a: input, b: 'ls' }` → `o.b` is clean). Objects with spreads or
   computed keys, nested properties (`o.a.b = …`) and arrays are tracked as a whole.
@@ -45,7 +57,7 @@ are scanned for secrets only and lower the coverage percentage.
   fields are not tracked.
 - **Request attributes** set by middleware (`req.x = untrusted`) are tracked by
   property name across all request objects, regardless of route order or path.
-  Attributes stored under other names (Koa `ctx.state`, `res.locals`) are not tracked.
+  `res.locals.x` and Koa `ctx.state.x` are tracked the same way.
 - **Callbacks** are followed one level: a helper that calls its own callback
   parameter is understood; a helper that forwards the callback to another helper is not.
 - Heap facts (request attributes, class fields) are discovered by repeating the
@@ -63,9 +75,9 @@ are scanned for secrets only and lower the coverage percentage.
   name (`const users = ldap.createClient()`) is not recognized.
 - **Next.js security headers / CSP** are not checked (headers set in
   `next.config.*` `headers()`, middleware or a proxy are hard to tell apart statically).
-- **Prototype pollution through libraries** (`lodash.merge`, `set-value`,
-  `dot-prop`, …) is not reported by the code rule; vulnerable library versions are
-  found by the dependency analysis with `--online`. Pollution through
+- **Prototype pollution through libraries** (`lodash.merge`, `set-value`, `dot-prop`, …) is
+  reported by the code rule only when `package.json` pins a vulnerable version. Versions
+  resolved in the lockfile are checked by the dependency analysis with `--online`. Pollution through
   `Object.defineProperty`, `Reflect.set` or loops over `Object.entries()` pairs
   is not modeled.
 - **Fixed-origin URLs are not SSRF / open-redirect findings.** When a constant
@@ -78,16 +90,21 @@ are scanned for secrets only and lower the coverage percentage.
 
 ## Known false-positive scenarios
 
-- Custom sanitizers or validators gmtest does not know. Validation functions
+- Custom sanitizers or validators taintscan does not know. Validation functions
   named `isX`/`validateX`/`checkX` used as guards are recognized; others can be
-  handled with an inline `gmtest-ignore-next-line <rule> -- reason`.
+  handled with an inline `taintscan-ignore-next-line <rule> -- reason`.
 - Schema validation (zod/joi/yup) reduces confidence to `low` for injection
   sinks rather than suppressing them, because a validated string can still
-  contain metacharacters — review and suppress when the schema is restrictive
-  (e.g. `z.string().uuid()`).
-- `js/prototype-pollution` on targets that have no prototype
-  (`Object.create(null)`, objects built with `{ __proto__: null }`), which are
-  safe: the engine does not track how the target object was created.
+  contain metacharacters. Scalar schemas that only accept safe formats
+  (`z.string().uuid()`, `z.number()`, `z.enum([…])`) do suppress them.
+- Helpers that throw (`assertAllowed(url)`) are recognized when the check is a top-level `if (…) throw`
+  of a project function. Checks inside a nested block, or in a package, are not.
+- A check on a part of a value (`new URL(u).protocol`, `path.extname(f)`) does not make the value safe.
+  A host check does, also through a `const` copy, for SSRF and open redirects.
+- Blocklists (`if (/[;&|]/.test(x)) return`) do not count as protection for SQL, shell, code or
+  HTML sinks, even where the list happens to be complete. Allowlists do (`/^[a-z0-9]+$/`).
+- `js/prototype-pollution` on objects built with `{ __proto__: null }`. `Object.create(null)`
+  assigned to a `const` is recognized.
 - `js/permissive-cors` on intentionally public APIs.
 - `secrets/google-api-key` for Firebase web keys, which are public by design.
 - `secrets/hardcoded-credential` on high-entropy non-secret values (hashes, IDs).

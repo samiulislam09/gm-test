@@ -1,4 +1,4 @@
-// Accuracy benchmark: precision and recall of gmtest (and optionally Semgrep) on
+// Accuracy benchmark: precision and recall of taintscan (and optionally Semgrep) on
 // the labelled corpus in fixtures/accuracy, plus recall on juice-shop's own
 // vulnerability annotations.
 //
@@ -38,7 +38,7 @@ const option = (name) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 
-/** gmtest rule → category */
+/** taintscan rule → category */
 const GM_CATEGORY = {
   'js/sql-injection': 'sqli',
   'js/command-injection': 'cmdi',
@@ -56,6 +56,12 @@ const GM_CATEGORY = {
   'js/unsafe-deserialization': 'deser',
   'js/template-injection': 'template',
   'js/mass-assignment': 'mass',
+  'js/stored-xss': 'xss',
+  'js/unescaped-template-html': 'xss',
+  'js/redos': 'redos',
+  'js/log-injection': 'log',
+  'js/timing-unsafe-comparison': 'timing',
+  'js/static-iv': 'iv',
 };
 /** CWE → category (for tools that report CWE IDs, e.g. Semgrep) */
 const CWE_CATEGORY = {
@@ -76,6 +82,10 @@ const CWE_CATEGORY = {
   90: 'ldap',
   502: 'deser',
   1336: 'template',
+  1333: 'redos',
+  117: 'log',
+  208: 'timing',
+  329: 'iv',
 };
 const CATEGORIES = [...new Set([...Object.values(GM_CATEGORY)])];
 
@@ -104,7 +114,7 @@ function labels(caseDir) {
   return { expected, safe };
 }
 
-async function gmtestFindings(dir) {
+async function taintscanFindings(dir) {
   const r = await scan({ cwd: dir, useCache: false });
   return r.findings
     .filter((f) => GM_CATEGORY[f.ruleId])
@@ -208,12 +218,12 @@ async function main() {
   const cases = [];
   for (const name of readdirSync(path.join(corpus, 'cases')).sort()) {
     const src = path.join(corpus, 'cases', name);
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), `gmtest-acc-${name}-`)));
+    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), `taintscan-acc-${name}-`)));
     try {
       cpSync(src, dir, { recursive: true });
       writeFileSync(path.join(dir, 'package.json'), deps);
       const { expected, safe } = labels(src);
-      const c = { name, expected, safe, gmtest: await gmtestFindings(dir) };
+      const c = { name, expected, safe, taintscan: await taintscanFindings(dir) };
       if (withSemgrep) c.semgrep = semgrepFindings(dir, semgrepConfigs);
       cases.push(c);
     } finally {
@@ -221,7 +231,7 @@ async function main() {
     }
   }
 
-  const tools = ['gmtest', ...(withSemgrep ? ['semgrep'] : [])];
+  const tools = ['taintscan', ...(withSemgrep ? ['semgrep'] : [])];
   const results = Object.fromEntries(tools.map((t) => [t, score(cases, t)]));
   const header = [
     'category',
@@ -231,7 +241,7 @@ async function main() {
   const rows = [];
   for (const cat of [...CATEGORIES, 'TOTAL']) {
     const n = (t) => (cat === 'TOTAL' ? results[t].total : results[t].per[cat]);
-    const labelCount = n('gmtest').tp + n('gmtest').fn;
+    const labelCount = n('taintscan').tp + n('taintscan').fn;
     rows.push([
       cat,
       String(labelCount),
@@ -242,7 +252,7 @@ async function main() {
     ]);
   }
   console.log(
-    `Corpus: ${cases.length} cases, ${results.gmtest.total.tp + results.gmtest.total.fn} labelled vulnerabilities\n`,
+    `Corpus: ${cases.length} cases, ${results.taintscan.total.tp + results.taintscan.total.fn} labelled vulnerabilities\n`,
   );
   console.log(`| ${header.join(' | ')} |\n|${header.map(() => '---').join('|')}|`);
   for (const r of rows) console.log(`| ${r.join(' | ')} |`);
@@ -262,9 +272,12 @@ async function main() {
 
 /**
  * Recall on juice-shop's `vuln-code-snippet vuln-line` annotations that fall in
- * categories gmtest covers. Other annotated challenges (business logic, access
+ * categories taintscan covers. Other annotated challenges (business logic, access
  * control, prompt injection, …) are out of scope for these rules and listed separately.
  */
+const lineHas = (dir, f, code) =>
+  (readFileSync(path.join(dir, f.file), 'utf8').split('\n')[f.line - 1] ?? '').includes(code);
+
 async function juiceShop(dir, semgrepConfigs) {
   if (!existsSync(path.join(dir, 'routes', 'login.ts')))
     throw new Error(`${dir} is not a juice-shop checkout`);
@@ -276,6 +289,9 @@ async function juiceShop(dir, semgrepConfigs) {
     localXssChallenge: 'xss',
     redirectChallenge: 'redirect',
   };
+  // Data-flow tools report the sink. This challenge annotates the flawed allowlist check in
+  // lib/insecurity.ts instead, so the redirect it fails to protect counts as well.
+  const ALSO_AT = { redirectChallenge: { file: 'routes/redirect.ts', code: 'res.redirect(toUrl)' } };
   const expected = [];
   for (const rel of walk(dir)) {
     if (!/\.(ts|js)$/.test(rel) || /node_modules|data\/static\/codefixes|^test\//.test(rel)) continue;
@@ -296,7 +312,7 @@ async function juiceShop(dir, semgrepConfigs) {
         }
       });
   }
-  const tools = { gmtest: await gmtestFindings(dir) };
+  const tools = { taintscan: await taintscanFindings(dir) };
   if (semgrepConfigs) tools.semgrep = semgrepFindings(dir, semgrepConfigs);
   console.log('\njuice-shop: recall on annotated vulnerable lines in covered categories');
   const out = {};
@@ -304,7 +320,10 @@ async function juiceShop(dir, semgrepConfigs) {
     const hit = (e) =>
       found.some(
         (f) =>
-          f.file === e.file && f.category === e.category && e.lines.some((l) => Math.abs(f.line - l) <= 1),
+          (ALSO_AT[e.challenge]?.file === f.file &&
+            f.category === e.category &&
+            lineHas(dir, f, ALSO_AT[e.challenge].code)) ||
+          (f.file === e.file && f.category === e.category && e.lines.some((l) => Math.abs(f.line - l) <= 1)),
       );
     const detected = expected.filter(hit);
     out[tool] = { expected: expected.length, detected: detected.length };

@@ -1,11 +1,11 @@
 # Benchmarks
 
-Measured numbers only. Each scan is a full cold analysis (`gm test --no-cache`),
+Measured numbers only. Each scan is a full cold analysis (`taintscan test --no-cache`),
 run twice on the same checkout; the second (warm file-system cache) run is
 reported. Wall time and peak resident memory come from `/usr/bin/time -l`.
 
 **Machine:** Intel Core i9-9980HK (8 cores / 16 threads), 32 GB RAM, macOS,
-Node.js 24.19.0. gmtest at commit `d9f24da`.
+Node.js 24.19.0. taintscan at commit `d9f24da`.
 
 ## Real-world repositories
 

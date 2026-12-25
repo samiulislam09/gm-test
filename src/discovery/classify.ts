@@ -4,7 +4,8 @@ import type { FileKind } from '../core/types.js';
 const JS_EXT = new Set(['.js', '.jsx', '.mjs', '.cjs']);
 const TS_EXT = new Set(['.ts', '.tsx', '.mts', '.cts']);
 
-/** Code in languages gmtest cannot analyze yet. They are reported as unsupported, never silently skipped. */
+/** Code in languages taintscan cannot analyze yet. They are reported as unsupported, never silently skipped. */
+const COMPONENT_EXT = new Set(['.vue', '.svelte', '.astro']);
 const UNSUPPORTED_CODE: Record<string, string> = {
   '.py': 'Python',
   '.rb': 'Ruby',
@@ -20,9 +21,6 @@ const UNSUPPORTED_CODE: Record<string, string> = {
   '.cc': 'C++',
   '.cpp': 'C++',
   '.h': 'C/C++ header',
-  '.vue': 'Vue SFC',
-  '.svelte': 'Svelte',
-  '.astro': 'Astro',
   '.sh': 'Shell',
   '.bash': 'Shell',
   '.ps1': 'PowerShell',
@@ -114,6 +112,7 @@ export function classifyFile(relPath: string): Classification {
   if (TS_EXT.has(ext)) return { kind: 'typescript' };
   if (JS_EXT.has(ext)) return { kind: 'javascript' };
   if (BINARY_EXT.has(ext)) return { kind: 'binary' };
+  if (COMPONENT_EXT.has(ext)) return { kind: 'component' };
   const lang = UNSUPPORTED_CODE[ext];
   if (lang) return { kind: 'unsupported-code', language: lang };
   return { kind: 'text' };

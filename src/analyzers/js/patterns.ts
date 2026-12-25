@@ -254,6 +254,9 @@ export function runPatternChecks(ctx: PatternContext): PatternReport[] {
       ) {
         report({ rule: R.weakCipher, node: call, message: `Cipher "${alg}" is broken or uses ECB mode.` });
       }
+      // Decryption has to reuse whatever IV the data was encrypted with, so only encryption is reported.
+      if (path === 'createCipheriv' && !/ecb/.test(alg ?? '') && args[2] && isConstantIv(args[2], sf))
+        report({ rule: R.staticIv, node: call, message: 'The IV passed to createCipheriv() is a constant.' });
       const key = literalSecret(args[1]);
       if (key)
         report({
@@ -764,6 +767,7 @@ export function runPatternChecks(ctx: PatternContext): PatternReport[] {
       ts.SyntaxKind.ExclamationEqualsToken,
     ].includes(op);
     if (!eq) return;
+    checkTiming(b);
     const l = memberChain(b.left);
     const r = memberChain(b.right);
     if (!l || !r) return;
@@ -782,6 +786,36 @@ export function runPatternChecks(ctx: PatternContext): PatternReport[] {
         node: b,
         message: 'A submitted password is compared with a stored password using a plain equality operator.',
       });
+    }
+  };
+
+  const checkTiming = (b: ts.BinaryExpression) => {
+    for (const [secret, other] of [
+      [b.left, b.right],
+      [b.right, b.left],
+    ] as const) {
+      const o = skipOuter(other);
+      if (stringValue(o) !== undefined || isNullish(o) || ts.isTypeOfExpression(o)) continue;
+      if (computesHmac(constInitializer(secret, sf), sf)) {
+        report({ rule: R.timingUnsafe, node: b, message: 'An HMAC is compared with an equality operator.' });
+        return;
+      }
+      const chain = memberChain(secret);
+      if (
+        chain?.length === 3 &&
+        chain[0] === 'process' &&
+        chain[1] === 'env' &&
+        /SECRET|TOKEN|API_?KEY|PASSWORD|SIGNATURE/.test(chain[2]!) &&
+        !/^process\.env\b/.test(o.getText(sf))
+      ) {
+        report({
+          rule: R.timingUnsafe,
+          node: b,
+          message: `${chain[2]} is compared with an equality operator.`,
+          severity: 'low',
+        });
+        return;
+      }
     }
   };
 
@@ -877,6 +911,60 @@ export function runPatternChecks(ctx: PatternContext): PatternReport[] {
   }
   if (NEXT_CONFIG_FILE.test(sf.fileName.replace(/\\/g, '/'))) out.push(...checkNextConfig(sf));
   return out;
+}
+
+const isNullish = (e: ts.Expression) =>
+  e.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(e) && e.text === 'undefined');
+
+/** The initializer of a `const` in the same file when `expr` names one, otherwise `expr` itself. */
+function constInitializer(expr: ts.Expression, sf: ts.SourceFile): ts.Expression {
+  const e = skipOuter(expr);
+  if (!ts.isIdentifier(e)) return e;
+  // The nearest enclosing scope that declares the name.
+  for (let scope: ts.Node | undefined = e.parent; scope; scope = scope.parent) {
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue;
+    for (const st of scope.statements) {
+      if (!ts.isVariableStatement(st) || !(st.declarationList.flags & ts.NodeFlags.Const)) continue;
+      for (const d of st.declarationList.declarations)
+        if (ts.isIdentifier(d.name) && d.name.text === e.text && d.initializer)
+          return skipOuter(d.initializer);
+    }
+    if (scope === sf) break;
+  }
+  return e;
+}
+
+const HMAC_DIGEST = /\bcreateHmac\b[\s\S]*\.digest\(/;
+
+/** An HMAC digest expression, or a call to a function in this file that returns one. */
+function computesHmac(e: ts.Expression, sf: ts.SourceFile): boolean {
+  if (HMAC_DIGEST.test(e.getText(sf))) return true;
+  if (!ts.isCallExpression(e) || !ts.isIdentifier(e.expression)) return false;
+  const name = e.expression.text;
+  const fn = sf.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === name);
+  const body = fn ?? constInitializer(e.expression, sf);
+  // A verifying helper returns a boolean, not the digest.
+  return HMAC_DIGEST.test(body.getText(sf)) && !/timingSafeEqual/.test(body.getText(sf));
+}
+
+function isConstantIv(arg: ts.Expression, sf: ts.SourceFile): boolean {
+  const e = constInitializer(arg, sf);
+  if (literalSecret(e)) return true;
+  const allocated =
+    (ts.isCallExpression(e) && memberChain(e.expression)?.join('.') === 'Buffer.alloc') ||
+    (ts.isNewExpression(e) &&
+      e.expression.getText(sf) === 'Uint8Array' &&
+      e.arguments?.length === 1 &&
+      numberValue(e.arguments[0]) !== undefined);
+  if (!allocated) return false;
+  const name = skipOuter(arg);
+  // `const iv = Buffer.alloc(16); randomFillSync(iv)`: filled in later.
+  return (
+    !ts.isIdentifier(name) ||
+    !new RegExp(
+      `(randomFill|randomFillSync|getRandomValues)\\(\\s*${name.text}\\b|\\b${name.text}\\.(write\\w*|set|fill|copy)\\(|\\.copy\\(\\s*${name.text}\\b`,
+    ).test(sf.text)
+  );
 }
 
 const ANGULAR_BYPASS = new Set([

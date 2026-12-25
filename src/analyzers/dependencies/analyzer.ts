@@ -57,7 +57,7 @@ export const DEP_RULES = {
     'A locked dependency version is affected by a published vulnerability (OSV / GitHub Advisory Database).',
     ['CWE-1395'],
     [A06],
-    'Upgrade to a fixed version (see "fixed in"), or apply an override/resolution for transitive dependencies. Re-run `gm test --online` to confirm.',
+    'Upgrade to a fixed version (see "fixed in"), or apply an override/resolution for transitive dependencies. Re-run `taintscan test --online` to confirm.',
     ['https://osv.dev', 'https://docs.npmjs.com/cli/commands/npm-audit'],
     { requiresNetwork: true },
   ),
@@ -168,7 +168,7 @@ async function runDependencyAnalysis(
       ctx.coverage.ruleSkipped(
         rule.id,
         ANALYZER_ID,
-        'offline scan: run `gm test --online` to query the OSV vulnerability database',
+        'offline scan: run `taintscan test --online` to query the OSV vulnerability database',
       );
     else ctx.coverage.ruleExecuted(rule.id, ANALYZER_ID);
   }
@@ -365,7 +365,7 @@ async function queryOsv(
       unique.set(id, entry);
     }
   }
-  const stateDir = path.join(ctx.project.root, '.gmtest');
+  const stateDir = path.join(ctx.project.root, '.taintscan');
   const cache = ctx.cache.enabled && ensureDir(stateDir) ? new DiskOsvCache(stateDir) : undefined;
   const client = new OsvClient({ fetch: fetchFn, ...(cache ? { cache } : {}), ...(sleep ? { sleep } : {}) });
   ctx.logger.verbose(

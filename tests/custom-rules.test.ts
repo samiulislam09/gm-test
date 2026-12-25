@@ -253,7 +253,7 @@ describe('custom rule configuration', () => {
   });
 });
 
-describe('gm rules with custom rules', () => {
+describe('taintscan rules with custom rules', () => {
   const tested = {
     ...rawQueryRule,
     tests: {
@@ -270,7 +270,7 @@ describe('gm rules with custom rules', () => {
     expect(one.out).toMatch(/Analyzer:\s+custom/);
   });
 
-  it('gm rules --test runs the embedded examples', async () => {
+  it('taintscan rules --test runs the embedded examples', async () => {
     const ok = makeProject({ files: {}, dependencies: EXPRESS, config: { rules: { custom: [tested] } } });
     const pass = await cli(['rules', '--test'], ok);
     expect(pass.code).toBe(0);

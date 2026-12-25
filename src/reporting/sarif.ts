@@ -55,10 +55,10 @@ export function renderSarif(model: ReportModel): string {
       {
         tool: {
           driver: {
-            name: 'gmtest',
+            name: 'taintscan',
             semanticVersion: result.meta.version,
             version: result.meta.version,
-            informationUri: 'https://www.npmjs.com/package/@sawon19/gmtest',
+            informationUri: 'https://www.npmjs.com/package/taintscan',
             rules,
           },
         },
@@ -124,7 +124,7 @@ function sarifResult(f: Finding, ruleIndex: number) {
     locations: [
       { physicalLocation: { artifactLocation: { uri: f.location.file, uriBaseId: '%SRCROOT%' }, region } },
     ],
-    partialFingerprints: { 'gmtest/v1': f.fingerprint },
+    partialFingerprints: { 'taintscan/v1': f.fingerprint },
     properties: {
       severity: f.severity,
       confidence: f.confidence,

@@ -1,5 +1,5 @@
 {
-  "name": "gmtest-accuracy-corpus",
+  "name": "taintscan-accuracy-corpus",
   "private": true,
   "version": "1.0.0",
   "dependencies": {
@@ -18,6 +18,21 @@
     "jsonwebtoken": "^9.0.2",
     "react": "^18.2.0",
     "next": "^14.2.0",
-    "escape-html": "^1.0.3"
+    "escape-html": "^1.0.3",
+    "fastify": "^4.26.0",
+    "hono": "^4.0.0",
+    "knex": "^3.1.0",
+    "zod": "^3.22.0",
+    "@prisma/client": "^5.10.0",
+    "drizzle-orm": "^0.30.0",
+    "vue": "^3.4.0",
+    "koa": "^2.15.0",
+    "validator": "^13.11.0",
+    "svelte": "^5.0.0",
+    "astro": "^5.0.0",
+    "camelcase": "^8.0.0",
+    "marked": "^12.0.0",
+    "slugify": "^1.6.0",
+    "date-fns": "^3.0.0"
   }
 }

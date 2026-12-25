@@ -14,7 +14,7 @@ afterEach(() => {
 export interface ProjectSpec {
   files: Record<string, string>;
   dependencies?: Record<string, string>;
-  /** Written as gmtest.config.json when provided. */
+  /** Written as taintscan.config.json when provided. */
   config?: unknown;
   /** Skip creating package.json. */
   noManifest?: boolean;
@@ -22,7 +22,7 @@ export interface ProjectSpec {
 
 /** Creates a throwaway project directory with the given files and returns its path. */
 export function makeProject(spec: ProjectSpec): string {
-  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'gmtest-test-')));
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'taintscan-test-')));
   dirs.push(dir);
   if (!spec.noManifest) {
     writeFileSync(
@@ -31,7 +31,7 @@ export function makeProject(spec: ProjectSpec): string {
     );
   }
   if (spec.config !== undefined)
-    writeFileSync(path.join(dir, 'gmtest.config.json'), JSON.stringify(spec.config));
+    writeFileSync(path.join(dir, 'taintscan.config.json'), JSON.stringify(spec.config));
   for (const [rel, content] of Object.entries(spec.files)) {
     const abs = path.join(dir, rel);
     mkdirSync(path.dirname(abs), { recursive: true });

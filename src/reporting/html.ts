@@ -28,12 +28,12 @@ export function renderHtml(model: ReportModel): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="referrer" content="no-referrer">
-<title>gmtest report — ${e(result.meta.projectName)}</title>
+<title>taintscan report — ${e(result.meta.projectName)}</title>
 <style>${STYLES}</style>
 </head>
 <body>
 <header>
-  <h1>gmtest Security Report</h1>
+  <h1>taintscan Security Report</h1>
   <p class="meta">${e(result.meta.projectName)} · v${e(result.meta.version)} · ${e(result.meta.mode)} scan · ${e(result.meta.startedAt)} · ${(result.meta.durationMs / 1000).toFixed(1)}s</p>
   <p class="status ${!summary.passed ? 'fail' : summary.analysisComplete ? 'pass' : 'warn'}">${!summary.passed ? `✖ Failed: ${e(summary.failureReasons.join('; '))}` : summary.analysisComplete ? '✔ Passed' : '⚠ Passed with incomplete analysis'}</p>
   ${summary.analysisComplete ? '' : `<p class="status warn">Not analyzed: ${e(summary.incompleteReasons.join('; '))}. Findings may exist in what was not analyzed.</p>`}
@@ -110,7 +110,7 @@ export function renderHtml(model: ReportModel): string {
     <tr><th>Network lookups</th><td>${result.meta.online ? 'enabled (package names/versions sent to OSV)' : 'disabled (offline scan)'}</td></tr>
     <tr><th>Engine</th><td>${e(result.meta.engine)} on Node ${e(result.meta.node)} (${e(result.meta.platform)})</td></tr>
   </table>
-  <p class="disclaimer">gmtest reports issues its analyzers can detect. A clean report is not proof that the application is secure.</p>
+  <p class="disclaimer">taintscan reports issues its analyzers can detect. A clean report is not proof that the application is secure.</p>
 </section>
 </main>
 <script>${script}</script>

@@ -36,7 +36,7 @@ function makeProject(dir: string) {
         name: path.basename(dir),
         version: '1.0.0',
         private: true,
-        scripts: { security: 'gm test --no-cache' },
+        scripts: { security: 'taintscan test --no-cache' },
       },
       null,
       2,
@@ -48,10 +48,11 @@ function makeProject(dir: string) {
   );
 }
 
-const globalBin = () => (isWin ? path.join(globalPrefix, 'gm.cmd') : path.join(globalPrefix, 'bin', 'gm'));
+const globalBin = () =>
+  isWin ? path.join(globalPrefix, 'taintscan.cmd') : path.join(globalPrefix, 'bin', 'taintscan');
 
 beforeAll(() => {
-  work = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'gmtest-install-')));
+  work = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'taintscan-install-')));
   const pack = sh('npm', ['pack', '--pack-destination', work, '--silent'], repo);
   expect(pack.code, pack.err).toBe(0);
   tarball = path.join(
@@ -78,8 +79,8 @@ afterAll(() => {
 });
 
 describe('installation', () => {
-  it('local install: npx gm test finds the vulnerability and exits 1', () => {
-    const r = sh('npx', ['--no-install', 'gm', 'test', '--no-cache', '--format', 'json'], project);
+  it('local install: npx taintscan test finds the vulnerability and exits 1', () => {
+    const r = sh('npx', ['--no-install', 'taintscan', 'test', '--no-cache', '--format', 'json'], project);
     expect(r.code).toBe(1);
     expect(JSON.parse(r.out).findings.map((f: { ruleId: string }) => f.ruleId)).toContain(
       'js/command-injection',
@@ -99,11 +100,11 @@ describe('installation', () => {
     expect(sh(globalBin(), ['test', '--no-cache'], bare).code).toBe(1);
   });
 
-  it('global gm delegates to the project-local installation, unless --no-local', () => {
+  it('global taintscan delegates to the project-local installation, unless --no-local', () => {
     const delegated = JSON.parse(sh(globalBin(), ['version', '--json'], project).out);
     expect(delegated.delegatedToLocal).toBe(true);
     expect(realpathSync(delegated.installation)).toBe(
-      realpathSync(path.join(project, 'node_modules', '@sawon19', 'gmtest')),
+      realpathSync(path.join(project, 'node_modules', 'taintscan')),
     );
     const forced = JSON.parse(sh(globalBin(), ['version', '--json', '--no-local'], project).out);
     expect(forced.delegatedToLocal).toBe(false);
@@ -111,13 +112,29 @@ describe('installation', () => {
 
   it('global and local runs produce identical findings', () => {
     const fp = (out: string) => JSON.parse(out).findings.map((f: { fingerprint: string }) => f.fingerprint);
-    const local = sh('npx', ['--no-install', 'gm', 'test', '--no-cache', '--format', 'json'], project);
+    const local = sh('npx', ['--no-install', 'taintscan', 'test', '--no-cache', '--format', 'json'], project);
     const global = sh(globalBin(), ['test', '--no-cache', '--format', 'json', '--no-local'], project);
     expect(fp(global.out)).toEqual(fp(local.out));
   });
 
-  it('the gmtest alias executable is installed too', () => {
-    const alias = isWin ? path.join(globalPrefix, 'gmtest.cmd') : path.join(globalPrefix, 'bin', 'gmtest');
+  it.each(['gm', 'gmtest'])('the former executable name %s still works', (name) => {
+    const alias = isWin ? path.join(globalPrefix, `${name}.cmd`) : path.join(globalPrefix, 'bin', name);
     expect(sh(alias, ['version'], bare).code).toBe(0);
+  });
+
+  it('a project that still pins @sawon19/gmtest keeps running that version', () => {
+    const legacy = path.join(work, 'legacy');
+    const pkg = path.join(legacy, 'node_modules', '@sawon19', 'gmtest');
+    makeProject(legacy);
+    mkdirSync(path.join(pkg, 'dist', 'cli'), { recursive: true });
+    writeFileSync(
+      path.join(pkg, 'package.json'),
+      JSON.stringify({ name: '@sawon19/gmtest', type: 'module' }),
+    );
+    writeFileSync(
+      path.join(pkg, 'dist', 'cli', 'main.js'),
+      "export const run = async () => { console.log('legacy ran'); return 0; };\n",
+    );
+    expect(sh(globalBin(), ['test'], legacy).out).toContain('legacy ran');
   });
 });

@@ -17,7 +17,7 @@ interface CacheFile {
 }
 
 /**
- * Content-hash keyed result cache stored in `<root>/.gmtest/cache.json`.
+ * Content-hash keyed result cache stored in `<root>/.taintscan/cache.json`.
  *
  * Entries are only valid for the same engine revision and the same
  * analysis-relevant configuration; otherwise the whole cache is discarded.

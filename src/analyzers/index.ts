@@ -4,6 +4,7 @@ import { configAnalyzer } from './config/analyzer.js';
 import { createDependencyAnalyzer, type DependencyAnalyzerOptions } from './dependencies/analyzer.js';
 import { javascriptAnalyzer } from './js/analyzer.js';
 import { secretsAnalyzer } from './secrets/analyzer.js';
+import { templateAnalyzer } from './templates/analyzer.js';
 
 export interface AnalyzerOptions {
   dependencies?: DependencyAnalyzerOptions;
@@ -11,10 +12,16 @@ export interface AnalyzerOptions {
 
 /** The built-in analyzers, in execution order. */
 export function defaultAnalyzers(opts: AnalyzerOptions = {}): Analyzer[] {
-  return [javascriptAnalyzer, secretsAnalyzer, configAnalyzer, createDependencyAnalyzer(opts.dependencies)];
+  return [
+    javascriptAnalyzer,
+    templateAnalyzer,
+    secretsAnalyzer,
+    configAnalyzer,
+    createDependencyAnalyzer(opts.dependencies),
+  ];
 }
 
-/** Every rule gmtest knows about, sorted by ID. */
+/** Every rule taintscan knows about, sorted by ID. */
 export function allRules(): RuleMeta[] {
   return defaultAnalyzers()
     .flatMap((a) => a.rules)

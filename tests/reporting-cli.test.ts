@@ -58,7 +58,7 @@ describe('reporters', () => {
     const res = run0.results.find((x: { ruleId: string }) => x.ruleId === 'js/command-injection');
     expect(run0.tool.driver.rules[res.ruleIndex].id).toBe('js/command-injection');
     expect(res.level).toBe('error');
-    expect(res.partialFingerprints['gmtest/v1']).toMatch(/^[0-9a-f]{16}$/);
+    expect(res.partialFingerprints['taintscan/v1']).toMatch(/^[0-9a-f]{16}$/);
     expect(res.codeFlows[0].threadFlows[0].locations.length).toBeGreaterThanOrEqual(2);
     expect(run0.tool.driver.rules[res.ruleIndex].properties['security-severity']).toBe('9.5');
   });
@@ -97,7 +97,7 @@ describe('reporters', () => {
 });
 
 describe('CLI', () => {
-  it('gm test: exit 1 with findings at/above fail-on, 0 when below', async () => {
+  it('taintscan test: exit 1 with findings at/above fail-on, 0 when below', async () => {
     const dir = makeProject({ files: VULN, dependencies: { express: '^4.0.0' } });
     expect((await cli(['test', '--no-cache', '--format', 'json'], dir)).code).toBe(1);
     const lowFail = await cli(['test', '--no-cache', '--format', 'json', '--fail-on', 'critical'], dir);
@@ -108,7 +108,7 @@ describe('CLI', () => {
     expect(ok.out).toContain('Passed');
   });
 
-  it('gm test --severity hides findings without changing the failure decision', async () => {
+  it('taintscan test --severity hides findings without changing the failure decision', async () => {
     const dir = makeProject({ files: { 'src/a.ts': `localStorage.setItem('token', t);` } });
     const shown = await cli(['test', '--no-cache', '--format', 'json'], dir);
     const hidden = await cli(['test', '--no-cache', '--format', 'json', '--severity', 'high'], dir);
@@ -117,7 +117,7 @@ describe('CLI', () => {
     expect(hidden.code).toBe(0);
   });
 
-  it('gm test --strict fails on low findings and on files that failed to parse', async () => {
+  it('taintscan test --strict fails on low findings and on files that failed to parse', async () => {
     const dir = makeProject({ files: { 'src/a.ts': 'export const = ;' } });
     const res = await cli(['test', '--no-cache', '--strict', '--format', 'json'], dir);
     expect(res.code).toBe(1);
@@ -154,11 +154,11 @@ describe('CLI', () => {
     expect((await cli(['test', '--format', 'pdf'], dir)).code).toBe(2);
   });
 
-  it('writes reports to --output and re-renders them with gm report', async () => {
+  it('writes reports to --output and re-renders them with taintscan report', async () => {
     const dir = makeProject({ files: VULN, dependencies: { express: '^4.0.0' } });
     const res = await cli(['test', '--format', 'sarif', '--output', 'reports'], dir);
     expect(res.code).toBe(1);
-    expect(existsSync(path.join(dir, 'reports', 'gmtest-report.sarif'))).toBe(true);
+    expect(existsSync(path.join(dir, 'reports', 'taintscan-report.sarif'))).toBe(true);
     const rep = await cli(['report', '--format', 'json'], dir);
     expect(rep.code).toBe(1);
     expect(
@@ -173,18 +173,22 @@ describe('CLI', () => {
     expect(res.err).toMatch(/inside the project root/);
   });
 
-  it('gm init creates config, updates .gitignore and adds the npm script', async () => {
+  it('taintscan init creates config, updates .gitignore and adds the npm script', async () => {
     const dir = makeProject({ files: { '.gitignore': 'node_modules\n' } });
     const res = await cli(['init', '--script'], dir);
     expect(res.code).toBe(0);
-    expect(JSON.parse(readFileSync(path.join(dir, 'gmtest.config.json'), 'utf8')).report.failOn).toBe('high');
-    expect(readFileSync(path.join(dir, '.gitignore'), 'utf8')).toContain('.gmtest/');
-    expect(JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts.security).toBe('gm test');
+    expect(JSON.parse(readFileSync(path.join(dir, 'taintscan.config.json'), 'utf8')).report.failOn).toBe(
+      'high',
+    );
+    expect(readFileSync(path.join(dir, '.gitignore'), 'utf8')).toContain('.taintscan/');
+    expect(JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts.security).toBe(
+      'taintscan test',
+    );
     expect((await cli(['init'], dir)).code).toBe(2);
     expect((await cli(['config'], dir)).out).toContain('valid');
   });
 
-  it('gm rules lists and describes rules; gm version reports the installation', async () => {
+  it('taintscan rules lists and describes rules; taintscan version reports the installation', async () => {
     const dir = makeProject({ files: {} });
     const list = await cli(['rules'], dir);
     expect(list.out).toContain('js/sql-injection');

@@ -36,7 +36,9 @@ export async function rulesCommand(
   if (ruleId) {
     const rule = rules.find((r) => r.id === ruleId);
     if (!rule)
-      throw new UsageError(`Unknown rule "${sanitizeForTerminal(ruleId)}". Run \`gm rules\` to list rules.`);
+      throw new UsageError(
+        `Unknown rule "${sanitizeForTerminal(ruleId)}". Run \`taintscan rules\` to list rules.`,
+      );
     if (opts.json) {
       io.stdout.write(`${JSON.stringify(rule, null, 2)}\n`);
       return EXIT_CODES.ok;
@@ -72,7 +74,10 @@ export async function rulesCommand(
   const lines = [`${'RULE'.padEnd(width)}${'SEVERITY'.padEnd(10)}TITLE`];
   for (const r of rules) lines.push(`${r.id.padEnd(width)}${r.severity.padEnd(10)}${r.title}`);
   const n = custom?.length ?? 0;
-  lines.push('', `${rules.length} rules${n ? ` (${n} custom)` : ''}. Run \`gm rules <id>\` for details.`);
+  lines.push(
+    '',
+    `${rules.length} rules${n ? ` (${n} custom)` : ''}. Run \`taintscan rules <id>\` for details.`,
+  );
   io.stdout.write(`${sanitizeForTerminal(lines.join('\n'))}\n`);
   return EXIT_CODES.ok;
 }
@@ -92,7 +97,7 @@ async function projectCustomRules(opts: RulesOptions, io: RulesIO): Promise<Cust
     return config.rules.custom;
   } catch (err) {
     if (opts.test) throw err;
-    io.stderr?.write(`gm: custom rules not loaded: ${errorMessage(err)}\n`);
+    io.stderr?.write(`taintscan: custom rules not loaded: ${errorMessage(err)}\n`);
     return undefined;
   }
 }
@@ -108,7 +113,7 @@ async function testCustomRules(rules: CustomRule[], only: string | undefined, io
   if (only && !selected.length)
     throw new UsageError(`No custom rule "${sanitizeForTerminal(only)}" in the project configuration.`);
   if (!selected.length) {
-    io.stdout.write('No custom rules are configured (rules.custom in gmtest.config.json).\n');
+    io.stdout.write('No custom rules are configured (rules.custom in taintscan.config.json).\n');
     return EXIT_CODES.ok;
   }
   const root = findProjectRoot(io.cwd ?? process.cwd());
@@ -155,15 +160,18 @@ async function countFindings(
   code: string,
   dependencies: Record<string, string>,
 ): Promise<number> {
-  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'gmtest-rule-')));
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'taintscan-rule-')));
   try {
     const definition: Partial<CustomRule> = { ...rule };
     delete definition.tests;
     writeFileSync(
       path.join(dir, 'package.json'),
-      JSON.stringify({ name: 'gmtest-rule-test', private: true, dependencies }),
+      JSON.stringify({ name: 'taintscan-rule-test', private: true, dependencies }),
     );
-    writeFileSync(path.join(dir, 'gmtest.config.json'), JSON.stringify({ rules: { custom: [definition] } }));
+    writeFileSync(
+      path.join(dir, 'taintscan.config.json'),
+      JSON.stringify({ rules: { custom: [definition] } }),
+    );
     mkdirSync(path.join(dir, 'src'));
     writeFileSync(path.join(dir, 'src', 'index.ts'), code);
     const result = await scan({ cwd: dir, useCache: false });

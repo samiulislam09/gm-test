@@ -1,11 +1,12 @@
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { componentScript } from './component.js';
 import { isInside } from '../../discovery/files.js';
 
 export interface ProgramBuild {
   program: ts.Program;
-  /** Absolute path → project-relative POSIX path, for every file gmtest owns. */
+  /** Absolute path → project-relative POSIX path, for every file taintscan owns. */
   relPaths: Map<string, string>;
   /** Absolute paths that could not be read. */
   readFailures: Map<string, string>;
@@ -16,6 +17,8 @@ export interface BuildProgramOptions {
   /** Absolute path → project-relative path of in-scope JS/TS files. */
   files: Map<string, string>;
   maxFileSize: number;
+  /** Virtual `.ts` path of each Vue/Svelte/Astro component → its real path. */
+  components?: ReadonlyMap<string, string>;
 }
 
 const NODE_MODULES = `${path.sep}node_modules${path.sep}`;
@@ -52,6 +55,7 @@ export function buildProgram(opts: BuildProgramOptions): ProgramBuild {
     ...aliasOptions,
   };
 
+  const components = opts.components ?? new Map<string, string>();
   const readFailures = new Map<string, string>();
   const relPaths = new Map(opts.files);
   const allowed = (fileName: string) => {
@@ -62,6 +66,7 @@ export function buildProgram(opts: BuildProgramOptions): ProgramBuild {
   const host = ts.createCompilerHost(options, true);
   host.fileExists = (f) => {
     if (!allowed(f)) return false;
+    if (components.has(path.resolve(f))) return true;
     try {
       return statSync(f).isFile();
     } catch {
@@ -78,10 +83,13 @@ export function buildProgram(opts: BuildProgramOptions): ProgramBuild {
   };
   host.readFile = (f) => {
     if (!allowed(f)) return undefined;
+    const component = components.get(path.resolve(f));
+    const file = component ?? f;
     try {
-      const st = statSync(f);
+      const st = statSync(file);
       if (st.size > opts.maxFileSize) return undefined;
-      return readFileSync(f, 'utf8');
+      const text = readFileSync(file, 'utf8');
+      return component ? componentScript(text, path.extname(component).toLowerCase()) : text;
     } catch {
       return undefined;
     }
@@ -95,7 +103,7 @@ export function buildProgram(opts: BuildProgramOptions): ProgramBuild {
     }
     return ts.createSourceFile(fileName, text, languageVersion, true, scriptKindFor(fileName));
   };
-  host.getDefaultLibFileName = () => path.join(root, '__gmtest_no_lib__.d.ts');
+  host.getDefaultLibFileName = () => path.join(root, '__taintscan_no_lib__.d.ts');
   host.realpath = (p) => p;
 
   const program = ts.createProgram({ rootNames: [...opts.files.keys()], options, host });

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 /coverage/
+.taintscan/
 .gmtest/
 *.tgz
 .DS_Store

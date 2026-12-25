@@ -18,7 +18,8 @@ export const DEFAULT_EXCLUDES = [
   '**/.nuxt/**',
   '**/.turbo/**',
   '**/.cache/**',
-  '**/.gmtest/**',
+  '**/.taintscan/**',
+  '**/.gmtest/**', // state directory of @sawon19/gmtest
   '**/vendor/**',
   '**/*.min.js',
   '**/*.min.mjs',
@@ -26,7 +27,7 @@ export const DEFAULT_EXCLUDES = [
 ] as const;
 
 /**
- * gmtest configuration schema. `.strict()` everywhere: unknown keys are
+ * taintscan configuration schema. `.strict()` everywhere: unknown keys are
  * rejected so typos never silently disable a setting.
  */
 export const configSchema = z
@@ -36,7 +37,7 @@ export const configSchema = z
       .object({
         include: z.array(z.string().min(1)).default(['**/*']),
         exclude: z.array(z.string().min(1)).default([]),
-        /** When false, gmtest's built-in exclusions (node_modules, dist, ...) are not applied. */
+        /** When false, taintscan's built-in exclusions (node_modules, dist, ...) are not applied. */
         useDefaultExcludes: z.boolean().default(true),
         respectGitignore: z.boolean().default(true),
         maxFileSize: z

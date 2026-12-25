@@ -28,6 +28,9 @@ interface Manifest {
 const PROJECT_MARKERS = [
   'package.json',
   '.git',
+  'taintscan.config.json',
+  'taintscan.config.ts',
+  'taintscan.config.js',
   'gmtest.config.json',
   'gmtest.config.ts',
   'gmtest.config.js',

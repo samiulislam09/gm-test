@@ -1,21 +1,22 @@
 # Architecture
 
 ```text
-bin/gm.js                 launcher: Node version check, local/global resolution
+bin/taintscan.js                 launcher: Node version check, local/global resolution
 src/
   cli/                    commander CLI; commands return exit codes (testable)
   core/                   types, scan pipeline, findings (fingerprint/dedupe/correlation), errors, pool
   config/                 zod schema + loader (JSON; JS/TS only with consent)
   discovery/              project root, frameworks, file walker, .gitignore, classification, hardened git
   coverage/               per-file/per-analyzer/per-rule accounting and the coverage formula
-  cache/                  content-hash cache in .gmtest/ (refuses symlinked state dirs)
+  cache/                  content-hash cache in .taintscan/ (refuses symlinked state dirs)
   analyzers/
     js/                   TS program builder, AST helpers, pattern rules, taint engine (specs + engine)
+    templates/            raw HTML bindings in Vue, Svelte and Astro components
     secrets/              provider patterns, generic credentials, entropy, redaction
     config/               Dockerfile, docker-compose, GitHub Actions, .env
     dependencies/         lockfile parsers, offline checks, OSV adapter
   reporting/              terminal, JSON, SARIF, HTML, output sanitization
-  runtime/                opt-in middleware (separate entry point: @sawon19/gmtest/runtime)
+  runtime/                opt-in middleware (separate entry point: taintscan/runtime)
   docs/                   rule catalog generator
 ```
 
@@ -38,7 +39,7 @@ interface Analyzer {
   id: string;
   title: string;
   rules: readonly RuleMeta[];
-  isEnabled(config): true | string;        // string = reason for skipping
+  isEnabled(config): true | string; // string = reason for skipping
   run(ctx: AnalyzerContext): Promise<Finding[]>;
 }
 ```
@@ -66,14 +67,14 @@ and references. External tools use `origin: 'external:<tool>'`.
 
 ## Architectural decisions
 
-| # | Decision | Reason |
-|---|---|---|
-| ADR-1 | Single npm package with internal modules instead of a multi-package monorepo | Guarantees global and local installs run one identical engine; avoids cross-package version skew. Module boundaries are directories with explicit interfaces |
-| ADR-2 | TypeScript 5.x Compiler API pinned as a runtime dependency | TypeScript 7 (native) does not expose the same in-process checker API |
-| ADR-3 | Never execute project code: JS/TS configs need `--allow-config-exec`; no npm scripts; git hardened | Scanning untrusted branches (fork PRs) must be safe |
-| ADR-4 | Unknown functions do not propagate taint | Precision over recall; documented as a false-negative source |
-| ADR-5 | Schema validation lowers confidence instead of suppressing injection findings | Validated strings can still carry metacharacters |
-| ADR-6 | JSON file cache instead of SQLite | No native dependency; sufficient for per-file entries |
-| ADR-7 | Single-threaded TS analysis | Whole-program type checking does not shard trivially; I/O-bound analyzers use bounded concurrency. Worker threads are planned |
-| ADR-8 | Network access only with `--online`, sending package names/versions only | Local-first privacy guarantee |
-| ADR-9 | Native `.gitignore` matcher instead of `git check-ignore` | Avoids repository-controlled git config (fsmonitor, filters) |
+| #     | Decision                                                                                            | Reason                                                                                                                                                       |
+| ----- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ADR-1 | Single npm package with internal modules instead of a multi-package monorepo                        | Guarantees global and local installs run one identical engine; avoids cross-package version skew. Module boundaries are directories with explicit interfaces |
+| ADR-2 | TypeScript 5.x Compiler API pinned as a runtime dependency                                          | TypeScript 7 (native) does not expose the same in-process checker API                                                                                        |
+| ADR-3 | Never execute project code: JS/TS configs need `--allow-config-exec`; no npm scripts; git hardened  | Scanning untrusted branches (fork PRs) must be safe                                                                                                          |
+| ADR-4 | Unknown functions do not propagate taint, except string helpers recognized by name (low confidence) | Precision over recall; documented as a false-negative source                                                                                                 |
+| ADR-5 | Schema validation lowers confidence instead of suppressing injection findings                       | Validated strings can still carry metacharacters                                                                                                             |
+| ADR-6 | JSON file cache instead of SQLite                                                                   | No native dependency; sufficient for per-file entries                                                                                                        |
+| ADR-7 | Single-threaded TS analysis                                                                         | Whole-program type checking does not shard trivially; I/O-bound analyzers use bounded concurrency. Worker threads are planned                                |
+| ADR-8 | Network access only with `--online`, sending package names/versions only                            | Local-first privacy guarantee                                                                                                                                |
+| ADR-9 | Native `.gitignore` matcher instead of `git check-ignore`                                           | Avoids repository-controlled git config (fsmonitor, filters)                                                                                                 |

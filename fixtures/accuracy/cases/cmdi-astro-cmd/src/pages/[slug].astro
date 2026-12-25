@@ -1,0 +1,6 @@
+---
+import { execSync } from 'node:child_process';
+const { slug } = Astro.params;
+const out = execSync('git log ' + slug).toString(); // @vuln cmdi
+---
+<pre>{out}</pre>

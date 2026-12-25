@@ -5,6 +5,7 @@ const A02 = 'A02:2021-Cryptographic Failures';
 const A03 = 'A03:2021-Injection';
 const A04 = 'A04:2021-Insecure Design';
 const A05 = 'A05:2021-Security Misconfiguration';
+const A09 = 'A09:2021-Security Logging and Monitoring Failures';
 const A07 = 'A07:2021-Identification and Authentication Failures';
 const A08 = 'A08:2021-Software and Data Integrity Failures';
 const A10 = 'A10:2021-Server-Side Request Forgery';
@@ -271,6 +272,57 @@ export const TAINT_RULES = {
       'https://cwe.mitre.org/data/definitions/1333.html',
     ],
   ),
+  redos: r(
+    'js/redos',
+    'injection',
+    'medium',
+    'medium',
+    'Regular expression denial of service (ReDoS)',
+    'Untrusted input is matched against a regular expression with exponential backtracking. A short crafted string can block the event loop for minutes.',
+    ['CWE-1333', 'CWE-400'],
+    [A05],
+    'Rewrite the pattern so repetitions cannot match the same text in several ways (e.g. `^a+$` instead of `^(a+)+$`), ' +
+      'limit the input length before matching, or use a linear-time engine such as RE2.',
+    [
+      'https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS',
+      'https://cwe.mitre.org/data/definitions/1333.html',
+    ],
+    {
+      falsePositiveNotes:
+        'The check covers nested repetition and overlapping alternatives; a length limit it cannot see may already bound the cost.',
+    },
+  ),
+  logInjection: r(
+    'js/log-injection',
+    'injection',
+    'info',
+    'medium',
+    'Log injection',
+    'Untrusted input is concatenated into a log message. Line breaks in the input can forge log entries.',
+    ['CWE-117'],
+    [A09],
+    'Log structured data (`logger.info({ user }, "login failed")`), encode the value with `JSON.stringify`, or strip line breaks.',
+    [`${CS}/Logging_Cheat_Sheet.html`, 'https://cwe.mitre.org/data/definitions/117.html'],
+  ),
+  storedXss: r(
+    'js/stored-xss',
+    'xss',
+    'medium',
+    'medium',
+    'Stored cross-site scripting',
+    'A value read from a database is inserted into an HTML response without encoding. If users can write that value, their markup runs in the browsers of other users.',
+    ['CWE-79'],
+    [A03],
+    'Encode the value with `escape-html` or render it with an auto-escaping template engine. Encode on output even when input was validated.',
+    [
+      `${CS}/Cross_Site_Scripting_Prevention_Cheat_Sheet.html`,
+      'https://cwe.mitre.org/data/definitions/79.html',
+    ],
+    {
+      falsePositiveNotes:
+        'Columns that users cannot write (IDs, counters, server-generated values) are safe.',
+    },
+  ),
   massAssignment: r(
     'js/mass-assignment',
     'api',
@@ -302,6 +354,33 @@ export const TAINT_RULES = {
 
 /** AST/pattern rules that do not need taint tracking. */
 export const PATTERN_RULES = {
+  timingUnsafe: r(
+    'js/timing-unsafe-comparison',
+    'crypto',
+    'medium',
+    'medium',
+    'Secret compared in variable time',
+    'A signature or secret is compared with `===`, which stops at the first different character. Response times can reveal the expected value step by step.',
+    ['CWE-208'],
+    [A02],
+    'Compare equal-length buffers with `crypto.timingSafeEqual()`.',
+    [
+      'https://nodejs.org/api/crypto.html#cryptotimingsafeequala-b',
+      'https://cwe.mitre.org/data/definitions/208.html',
+    ],
+  ),
+  staticIv: r(
+    'js/static-iv',
+    'crypto',
+    'medium',
+    'high',
+    'Constant initialization vector',
+    'Data is encrypted with a constant IV. Equal plaintexts then produce equal ciphertexts, and with GCM or CTR a reused IV exposes the plaintext.',
+    ['CWE-329', 'CWE-1204'],
+    [A02],
+    'Generate a new IV for every message with `crypto.randomBytes(16)` (12 bytes for GCM) and store it next to the ciphertext.',
+    [`${CS}/Cryptographic_Storage_Cheat_Sheet.html`, 'https://cwe.mitre.org/data/definitions/329.html'],
+  ),
   weakHash: r(
     'js/weak-hash',
     'crypto',

@@ -1,6 +1,6 @@
 # Accuracy
 
-How often gmtest is right, measured — not estimated. Reproduce with:
+How often taintscan is right, measured — not estimated. Reproduce with:
 
 ```bash
 npm run accuracy                                   # labelled corpus
@@ -10,55 +10,62 @@ npm run accuracy -- --semgrep                      # + the same corpus scanned b
 
 ## Labelled corpus
 
-`fixtures/accuracy/cases/` holds 54 small applications (Express, Next.js route
-handlers and server actions, React, browser code, cross-module services) with
-31 labelled vulnerabilities and 23 files labelled safe. Each case is scanned as
+`fixtures/accuracy/cases/` holds 156 small applications (Express, Koa, Fastify, Hono,
+Next.js, GraphQL, AWS Lambda, React, Vue, Svelte, Astro, browser code, cross-module services) with 89
+labelled vulnerabilities; the others are labelled safe. Each case is scanned as
 its own project. A finding counts as a true positive when its category, file and
 line match a `// @vuln <category>` label; every other finding of a tracked
 category is a false positive.
 
 Results at commit of this document:
 
-| Category               | Labels | TP / FN / FP   | Precision | Recall  |
-| ---------------------- | ------ | -------------- | --------- | ------- |
-| SQL injection          | 5      | 5 / 0 / 0      | 100%      | 100%    |
-| Command injection      | 4      | 4 / 0 / 0      | 100%      | 100%    |
-| Code injection         | 2      | 2 / 0 / 0      | 100%      | 100%    |
-| XSS                    | 4      | 3 / 1 / 0      | 100%      | 75%     |
-| SSRF                   | 2      | 2 / 0 / 0      | 100%      | 100%    |
-| Open redirect          | 2      | 2 / 0 / 0      | 100%      | 100%    |
-| Path traversal         | 2      | 2 / 0 / 0      | 100%      | 100%    |
-| NoSQL injection        | 2      | 2 / 0 / 0      | 100%      | 100%    |
-| Prototype pollution    | 2      | 2 / 0 / 1      | 67%       | 100%    |
-| LDAP injection         | 1      | 1 / 0 / 0      | 100%      | 100%    |
-| Unsafe deserialization | 2      | 2 / 0 / 0      | 100%      | 100%    |
-| Template injection     | 1      | 1 / 0 / 0      | 100%      | 100%    |
-| Mass assignment        | 2      | 2 / 0 / 0      | 100%      | 100%    |
-| **Total**              | **31** | **30 / 1 / 1** | **97%**   | **97%** |
+| Category                      | Labels | TP / FN / FP | Precision | Recall |
+| ----------------------------- | ------ | ------------ | --------- | ------ |
+| SQL injection                 | 18     | 18 / 0 / 0   | 100%      | 100%   |
+| Command injection             | 20     | 20 / 0 / 0   | 100%      | 100%   |
+| Code injection                | 3      | 3 / 0 / 0    | 100%      | 100%   |
+| XSS (incl. stored, templates) | 11     | 11 / 0 / 0   | 100%      | 100%   |
+| SSRF                          | 8      | 8 / 0 / 0    | 100%      | 100%   |
+| Open redirect                 | 5      | 5 / 0 / 0    | 100%      | 100%   |
+| Path traversal                | 7      | 7 / 0 / 0    | 100%      | 100%   |
+| NoSQL injection               | 2      | 2 / 0 / 0    | 100%      | 100%   |
+| Prototype pollution           | 3      | 3 / 0 / 0    | 100%      | 100%   |
+| LDAP injection                | 1      | 1 / 0 / 0    | 100%      | 100%   |
+| Unsafe deserialization        | 2      | 2 / 0 / 0    | 100%      | 100%   |
+| Template injection            | 1      | 1 / 0 / 0    | 100%      | 100%   |
+| Mass assignment               | 2      | 2 / 0 / 0    | 100%      | 100%   |
+| ReDoS                         | 2      | 2 / 0 / 0    | 100%      | 100%   |
+| Log injection                 | 1      | 1 / 0 / 0    | 100%      | 100%   |
+| Timing-unsafe comparison      | 2      | 2 / 0 / 0    | 100%      | 100%   |
+| Constant IV                   | 1      | 1 / 0 / 0    | 100%      | 100%   |
+| **Total**                     | 89     | 89 / 0 / 0   | 100%      | 100%   |
 
-The miss and the false positive are known limitations, kept in the corpus on
-purpose so they stay visible:
-
-- **Miss — stored XSS** (`xss-stored-from-db`): data read back from a database
-  is not treated as untrusted.
-- **False positive — `Object.create(null)`** (`proto-safe-null-prototype`):
-  objects without a prototype cannot be polluted, but the engine does not track
-  how the target was created.
+A perfect score here means that every known miss was fixed, not that there are none left.
 
 ### Read these numbers with care
 
-The corpus was written by the same people who wrote the engine, and several
-cases were used while developing the rules. It shows that the rules work as
-designed on common, realistic code shapes — it is **not** an unbiased estimate
-of real-world precision or recall. Small per-category counts make individual
-percentages coarse. The Juice Shop measurement below and the
-[real-world scans](benchmarks.md) are the less biased checks.
+The corpus was written by the same people who wrote the engine, and misses found with it
+were then fixed. It is a regression test: it shows that the rules work as designed on
+realistic code shapes, **not** how often taintscan is right on code it has never seen.
+
+Results on cases written _before_ the engine was run on them are more informative. For
+2.0, four batches were written, and each was scanned once before anything was changed:
+
+| Batch                              | Vulnerabilities found | Safe cases flagged |
+| ---------------------------------- | --------------------- | ------------------ |
+| 1 — hard cases, scanned with 1.1.0 | 7 / 26                | 3 / 11             |
+| 2 — after the fixes for batch 1    | 13 / 16               | 2 / 14             |
+| 3 — after the fixes for batch 2    | 12 / 12               | 2 / 10             |
+| 4 — after the fixes for batch 3    | 9 / 10                | 0 / 10             |
+
+The batches are small and differ in difficulty, so they show a direction, not a rate. All
+usable cases are now part of the corpus.
 
 ## OWASP Juice Shop (real code, third-party ground truth)
 
 Juice Shop annotates its intentionally vulnerable lines with
 `vuln-code-snippet vuln-line <challenge>`. Of the 30 annotated lines, 6
-vulnerabilities fall in categories gmtest's rules cover (SQL/NoSQL injection,
+vulnerabilities fall in categories taintscan's rules cover (SQL/NoSQL injection,
 XSS, open redirect); the rest are business-logic, access-control,
 authentication and prompt-injection flaws outside static taint analysis.
 
@@ -69,12 +76,12 @@ authentication and prompt-injection flaws outside static taint analysis.
 | noSqlReviewsChallenge (NoSQL)     | `routes/updateProductReviews.ts:18–20`      | ✔ `js/nosql-injection`               |
 | localXssChallenge (XSS)           | `frontend/…/search-result.component.ts:146` | ✔ `js/angular-bypass-security-trust` |
 | restfulXssChallenge (XSS)         | `frontend/…/search-result.component.ts:113` | ✔ `js/angular-bypass-security-trust` |
-| redirectChallenge (open redirect) | `lib/insecurity.ts:136`                     | ✖                                    |
+| redirectChallenge (open redirect) | `lib/insecurity.ts:136`                     | ✔ `js/open-redirect`                 |
 
-**Recall: 5 / 6 (83%)** at Juice Shop commit `bbcf269`. The miss is a flawed
-allowlist (`url.includes(allowedUrl)`) inside a function named
-`isRedirectAllowed()`; gmtest trusts validator-named functions and does not
-evaluate whether their check is sufficient.
+**Recall: 6 / 6** at Juice Shop commit `bbcf269`. The redirect challenge annotates the flawed
+allowlist (`url.includes(allowedUrl)` in `isRedirectAllowed()`); taintscan reports the
+redirect it fails to protect, `routes/redirect.ts:18`, and the script accepts that line.
+Six annotations are too few to generalize from.
 
 Juice Shop has no complete list of what is _not_ vulnerable, so precision is
 not measured there; the [benchmarks](benchmarks.md) page lists what was

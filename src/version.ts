@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-/** Absolute path of the installed gmtest package root (the directory holding package.json). */
+/** Absolute path of the installed taintscan package root (the directory holding package.json). */
 export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function readVersion(): string {
@@ -22,4 +22,4 @@ export const VERSION = readVersion();
  * Bumped whenever analysis semantics change, so caches from older engines are
  * never reused for different results.
  */
-export const ENGINE_REVISION = `${VERSION}+e1`;
+export const ENGINE_REVISION = `${VERSION}+e3`;
