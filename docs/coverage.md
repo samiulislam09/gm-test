@@ -1,6 +1,6 @@
 # Coverage
 
-gmtest never silently skips code. Every file discovered during a scan is
+taintscan never silently skips code. Every file discovered during a scan is
 recorded with exactly one status and, unless fully analyzed, a reason.
 
 | Status             | Meaning                                                                                                                                                                              |
@@ -8,7 +8,7 @@ recorded with exactly one status and, unless fully analyzed, a reason.
 | analyzed           | Every applicable analyzer completed                                                                                                                                                  |
 | partially analyzed | An analyzer completed on part of the input — e.g. a JS/TS file with syntax errors was analyzed via the error-recovered syntax tree, or a lockfile format is only partially supported |
 | excluded           | Removed from scope by configuration, a default exclusion, `.gitignore`, size limit, `--changed`, symlink policy, or binary content                                                   |
-| unsupported        | No analyzer understands the language (e.g. Python, Go, Vue SFC). Such files still get secret detection, but their code is **not** analyzed                                           |
+| unsupported        | No analyzer understands the language (e.g. Python, Go). Such files still get secret detection, but their code is **not** analyzed                                                    |
 | parse failed       | The file could not be read or parsed at all                                                                                                                                          |
 | analysis failed    | An analyzer crashed on this file (the scan continues)                                                                                                                                |
 | timed out          | Taint analysis exceeded `analysis.fileTimeoutMs`; pattern checks still ran                                                                                                           |
@@ -28,8 +28,8 @@ coverage = (analyzed + 0.5 × partially analyzed) ÷ (discovered − excluded) �
   score — they are in scope but were not analyzed.
 - Partially analyzed files count half.
 
-**Coverage measures how much of the in-scope project gmtest could analyze. It
-is not a measure of security.** 100% coverage with zero findings means gmtest
+**Coverage measures how much of the in-scope project taintscan could analyze. It
+is not a measure of security.** 100% coverage with zero findings means taintscan
 found nothing _it can detect_.
 
 ## Complete vs. incomplete analysis

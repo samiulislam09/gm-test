@@ -76,6 +76,24 @@ export function collectImports(sf: ts.SourceFile): ImportMap {
           }
         }
       }
+      // `const run = cp.exec.bind(cp)` keeps the original binding too.
+      if (
+        !module &&
+        ts.isCallExpression(init) &&
+        ts.isIdentifier(node.name) &&
+        ts.isPropertyAccessExpression(init.expression) &&
+        init.expression.name.text === 'bind'
+      ) {
+        const chain = memberChain(init.expression.expression);
+        const base = chain && map.get(chain[0]!);
+        if (chain && base) {
+          const own = base.imported === '*' || base.imported === 'default' ? [] : [base.imported];
+          map.set(node.name.text, {
+            module: base.module,
+            imported: [...own, ...chain.slice(1)].join('.') || base.imported,
+          });
+        }
+      }
       if (module) {
         if (ts.isIdentifier(node.name)) {
           map.set(node.name.text, { module, imported: member ?? '*' });

@@ -4,6 +4,49 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - Unreleased
+
+### Changed
+
+- **Renamed: `@sawon19/gmtest` is now `taintscan`**, with a `taintscan` command. The `gm` and
+  `gmtest` commands, `gmtest.config.*` files, `gmtest-ignore` comments and `GMTEST_*` variables
+  still work. See docs/installation.md for how to migrate.
+- **Breaking:** runtime middleware is imported from `taintscan/runtime`; the cache directory is
+  `.taintscan/`; default report files are `taintscan-report.*`; the tool name in JSON, SARIF
+  and runtime security events is `taintscan`.
+- Checks that do not protect no longer count as validation, so **expect new findings**:
+  - `startsWith('https://example.com')` without a trailing `/`, `includes()` and unanchored patterns on URLs;
+  - a path prefix check without `path.resolve`/`normalize`/`realpath`;
+  - project validators such as `isAllowed()` that only search for a substring;
+  - blocklists for SQL, shell, code and HTML sinks;
+  - `if (x === '') return`, which used to mark `x` as validated for the rest of the function;
+  - validating one request field, which used to clear the whole request object;
+  - checking only a part of a value, such as `new URL(u).protocol` or `path.extname(f)`;
+  - checks that do not always run: in one branch, behind a flag (`if (strict && !valid(x))`), or
+    in a `try` whose `catch` carries on.
+
+### Added
+
+- Rules: `js/redos`, `js/stored-xss`, `js/timing-unsafe-comparison`, `js/static-iv`,
+  `js/log-injection` (info) and `js/unescaped-template-html` (Vue, Svelte, Astro).
+- The scripts of Vue, Svelte and Astro components are analyzed, including Vue Router, `$page` and
+  `Astro` request data. The files now count as analyzed in the coverage report.
+- Database values reaching `dangerouslySetInnerHTML` and quoted SQL values (low confidence).
+- Unmodeled packages whose function name says that it reshapes a string (low confidence).
+- Data flows: `sh -c` scripts, `fn.call`/`apply`/`bind`, `array.push` + `join`, `res.locals`,
+  Koa `ctx.state` and event emitters.
+- Sources: GraphQL resolver arguments and AWS Lambda HTTP events. Sinks: the `Location` header.
+- `js/prototype-pollution` reports deep-merge and path-setter libraries pinned to vulnerable versions.
+
+### Fixed
+
+- False positives: helpers that throw (`assertAllowed(x)`), `router.push()` in Vue apps, host checks
+  (`new URL(u).hostname !== …`, also through a `const` copy), `Object.create(null)` targets,
+  `z.string().uuid()`/`z.enum()`, `list.indexOf(x) === -1`, `ok ? x : 'default'`,
+  `replace(/[^a-z0-9]/g, '')`, and values stored by MongoDB `$set`.
+- Express and other frameworks are detected from imports when package.json does not declare
+  them; their rules were listed as skipped while still reporting findings.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added

@@ -1,8 +1,9 @@
 import semver from 'semver';
+import { builtinModules } from 'node:module';
 import ts from 'typescript';
-import type { RuleMeta } from '../../../core/types.js';
+import type { Confidence, RuleMeta } from '../../../core/types.js';
 import { TAINT_RULES } from '../rules-meta.js';
-import { objectProp, skipOuter, isBooleanLiteral, type ResolvedCallee } from '../ast.js';
+import { objectProp, skipOuter, isBooleanLiteral, stringValue, type ResolvedCallee } from '../ast.js';
 
 /** Sink kinds of built-in rules; custom rules use `custom:<rule id>`. */
 export type SinkKind = BuiltinSinkKind | `custom:${string}`;
@@ -24,7 +25,9 @@ export type BuiltinSinkKind =
   | 'idor'
   | 'prototype-pollution'
   | 'ldap'
-  | 'deserialization';
+  | 'deserialization'
+  | 'redos'
+  | 'log';
 
 export const ALL_SINK_KINDS: readonly BuiltinSinkKind[] = [
   'sql',
@@ -44,10 +47,12 @@ export const ALL_SINK_KINDS: readonly BuiltinSinkKind[] = [
   'prototype-pollution',
   'ldap',
   'deserialization',
+  'redos',
+  'log',
 ];
 
 /** Category of an untrusted source; affects severity calibration. */
-export type SourceKind = 'http' | 'browser' | 'message' | 'cli' | 'server-action';
+export type SourceKind = 'http' | 'browser' | 'message' | 'cli' | 'server-action' | 'stored';
 
 /** Properties of a request-like object that carry attacker-controlled data. */
 export const REQUEST_TAINTED_PROPS = new Set([
@@ -69,6 +74,13 @@ export const REQUEST_TAINTED_PROPS = new Set([
   'href',
   'pathname',
   'host',
+  // AWS Lambda HTTP events
+  'queryStringParameters',
+  'multiValueQueryStringParameters',
+  'pathParameters',
+  'multiValueHeaders',
+  'rawPath',
+  'rawQueryString',
 ]);
 /** Properties of a request-like object that are themselves request-like (nested access). */
 export const REQUEST_NESTED_PROPS = new Set(['request', 'req', 'nextUrl', 'raw']);
@@ -102,6 +114,12 @@ export const BROWSER_SOURCES: Array<{ chain: string[]; label: string }> = [
   { chain: ['document', 'documentURI'], label: 'document.documentURI' },
   { chain: ['document', 'referrer'], label: 'document.referrer' },
   { chain: ['window', 'name'], label: 'window.name' },
+  ...['query', 'params', 'hash', 'fullPath'].map((p) => ({
+    chain: ['this', '$route', p],
+    label: `$route.${p}`,
+  })),
+  { chain: ['$page', 'url'], label: '$page.url' },
+  { chain: ['$page', 'params'], label: '$page.params' },
 ];
 
 export const HTTP_METHODS = new Set([
@@ -176,6 +194,37 @@ export const CALLBACK_ELEMENT_METHODS = new Set([
   'reduce',
 ]);
 
+const STRING_HELPER_WORDS = new Set(
+  (
+    'trim pad case camel camelcase kebab snake pascal title capitalize lower upper format concat join replace ' +
+    'truncate indent dedent wrap clone copy merge defaults flatten pick omit uniq compact unescape unquote ' +
+    'decode stringify interpolate template prefix suffix append prepend expand reverse repeat normalize ' +
+    'markdown marked snarkdown'
+  ).split(' '),
+);
+/** Encoders, checks, dates and query builders: their result is not the raw input. */
+const NOT_A_STRING_HELPER =
+  /sanit|(?<!un)escap|encod|slug|hash|valid|verif|purif|(?<!un)quote|date|time|moment|dayjs|luxon|number|numeral|currency|bytes|intl|prisma|drizzle|kysely|knex|sequelize|typeorm|sql/i;
+
+/**
+ * A function of a package that is not modeled, whose name says that it returns a reshaped copy of its
+ * input (`trim`, `camelCase`, `marked.parse`). Other unknown functions do not carry taint.
+ */
+export function looksLikeStringHelper(c: ResolvedCallee): boolean {
+  if (!c.module || /^(\.|node:)/.test(c.module) || builtinModules.includes(c.module)) return false;
+  const name = c.path[c.path.length - 1];
+  const named = name && name !== 'default';
+  if (NOT_A_STRING_HELPER.test(c.module) || (named && NOT_A_STRING_HELPER.test(name))) return false;
+  const words = (s: string) =>
+    s
+      .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .split(/[^a-z\d]+/);
+  if (named && !/^(marked|snarkdown|showdown)$/.test(c.module))
+    return words(name).some((w) => STRING_HELPER_WORDS.has(w));
+  return words(c.module.replace(/^@[^/]+\//, '')).some((w) => STRING_HELPER_WORDS.has(w));
+}
+
 /** Global/module functions whose result carries the taint of any argument. */
 export function isPropagatorCall(c: ResolvedCallee): boolean {
   const last = c.path[c.path.length - 1];
@@ -215,6 +264,7 @@ export function isPropagatorCall(c: ResolvedCallee): boolean {
       'win32',
     ].some((n) => c.path.includes(n));
   if (lodashFunction(c) && LODASH_PROPAGATING.has(lodashFunction(c)!)) return true;
+  if (c.module === 'fs' && /^realpath(Sync)?$/.test(last ?? '')) return true;
   if (c.module === 'url') return last === 'parse' || last === 'resolve' || last === 'format';
   if (c.module === 'querystring' || c.module === 'qs') return last === 'parse' || last === 'stringify';
   return false;
@@ -400,7 +450,7 @@ export const SANITIZERS: SanitizerSpec[] = [
   },
   {
     label: 'URL component encoding',
-    kinds: [...HTML_KINDS, 'command', 'path', 'sql'],
+    kinds: [...HTML_KINDS, 'command', 'path', 'sql', 'log'],
     match: globalIs('encodeURIComponent'),
   },
   {
@@ -478,6 +528,29 @@ export function isValidationCall(c: ResolvedCallee): boolean {
     ) || c.chain.includes('()')
   );
 }
+
+/** Schema types whose values cannot carry an injection payload (`z.string().uuid()`, `z.number()`). */
+const RESTRICTIVE_SCHEMA =
+  /^(uuid|uuidv[467]|guid|cuid2?|ulid|nanoid|number|int|bigint|boolean|date|datetime|enum|nativeEnum|literal)$/;
+const COMPOSITE_SCHEMA = /^(object|array|record|tuple|union|or|any|unknown|map|set|transform|intersection)$/;
+
+/** True for the member chain of a scalar schema that only accepts safe formats. */
+export function isRestrictiveSchema(chain: readonly string[]): boolean {
+  return chain.some((p) => RESTRICTIVE_SCHEMA.test(p)) && !chain.some((p) => COMPOSITE_SCHEMA.test(p));
+}
+
+/** Calls that read rows or documents from a database. */
+export function isDatabaseRead(c: ResolvedCallee): boolean {
+  if (c.chain.length < 2) return false;
+  const last = c.chain[c.chain.length - 1]!;
+  const receiver = c.chain.slice(0, -1).join('.');
+  if (['query', 'execute', '$queryRawUnsafe', '$queryRaw'].includes(last)) return SQL_RECEIVER.test(receiver);
+  return (
+    /^find(One|ById|ByPk|First|Unique|Many|All)?(OrThrow|OrFail)?$/.test(last) &&
+    (/^[A-Z]/.test(c.chain[0]!) || /prisma|repo|model|db\b|collection|entityManager/i.test(receiver))
+  );
+}
+
 export const VALIDATION_SANITIZES: readonly SinkKind[] = ['nosql', 'mass-assignment'];
 
 /** Function names whose boolean result validates their argument (`isValidUrl(x)`, `validator.isUUID(x)`). */
@@ -498,6 +571,9 @@ export interface SinkSpec {
   args: readonly number[] | 'all' | 'last';
   /** Optional narrowing: which sub-expressions of an argument actually reach the sink. */
   focus?: (arg: ts.Expression) => ts.Expression[];
+  /** Overrides the rule's default confidence. */
+  confidence?: Confidence;
+  note?: string;
 }
 
 export interface SinkMatchContext {
@@ -528,6 +604,43 @@ function declaredMajor(m: SinkMatchContext, dep: string): number | undefined {
     return undefined;
   }
 }
+
+/** The declared range of `dep` only allows versions older than `fixed`. */
+function onlyBefore(m: SinkMatchContext, dep: string, fixed: string): boolean {
+  const range = m.dependencies[dep];
+  if (!range || !semver.validRange(range)) return false;
+  return !semver.intersects(range, `>=${fixed}`);
+}
+
+/** Library functions that wrote through `__proto__` before the given version. `args`: where the payload goes. */
+const POLLUTING: Array<{ module: string; fn: RegExp; fixed: string; args: readonly number[] }> = [
+  { module: 'lodash', fn: /^(merge|mergeWith|defaultsDeep)$/, fixed: '4.17.12', args: [1, 2, 3] },
+  { module: 'lodash', fn: /^(set|setWith)$/, fixed: '4.17.19', args: [1] },
+  { module: 'merge', fn: /^(|default|recursive)$/, fixed: '2.1.1', args: [0, 1, 2, 3] },
+  { module: 'deep-extend', fn: /^(|default)$/, fixed: '0.5.1', args: [1, 2, 3] },
+  { module: 'set-value', fn: /^(|default)$/, fixed: '2.0.1', args: [1] },
+  { module: 'dot-prop', fn: /^set$/, fixed: '4.2.1', args: [1] },
+  { module: 'object-path', fn: /^set$/, fixed: '0.11.5', args: [1] },
+];
+
+const SHELLS = /^(.*[\\/])?(sh|bash|zsh|dash|ksh|cmd|cmd\.exe|powershell|powershell\.exe|pwsh)$/i;
+
+/** The script of `sh -c <script>`: later elements are positional parameters, not shell code. */
+const shellScriptFocus = (arg: ts.Expression): ts.Expression[] => {
+  const e = skipOuter(arg);
+  if (!ts.isArrayLiteralExpression(e)) return [arg];
+  const flag = e.elements.findIndex((el) => /^(-\w*c|\/[ck]|-command)$/i.test(stringValue(el) ?? ''));
+  if (flag < 0) return [];
+  // cmd and PowerShell join everything after the flag into the command line.
+  return /^-\w*c$/.test(stringValue(e.elements[flag])!)
+    ? e.elements.slice(flag + 1, flag + 2)
+    : [...e.elements.slice(flag + 1)];
+};
+
+const locationHeaderFocus = (arg: ts.Expression): ts.Expression[] => {
+  const v = objectProp(arg, 'Location') ?? objectProp(arg, 'location');
+  return v ? [v] : [];
+};
 
 /** `yaml.load(s, { schema: yaml.JSON_SCHEMA })` — a schema without JS types. */
 function safeYamlSchema(call: ts.CallExpression | ts.NewExpression): boolean {
@@ -712,6 +825,42 @@ export const SINKS: SinkSpec[] = [
       (c.module === 'execa' &&
         ['execaCommand', 'execaCommandSync', 'default', 'execa'].includes(c.path.join('.'))) ||
       (c.module === 'shelljs' && c.path.join('.') === 'exec'),
+  },
+  {
+    kind: 'command',
+    rule: TAINT_RULES.commandInjection,
+    args: [1],
+    focus: shellScriptFocus,
+    label: (c) => `${chainLabel(c)} running a shell`,
+    match: (c, call) =>
+      c.module === 'child_process' &&
+      ['spawn', 'spawnSync', 'execFile', 'execFileSync'].includes(c.path.join('.')) &&
+      SHELLS.test(stringValue(call.arguments?.[0]) ?? '') &&
+      !isBooleanLiteral(objectProp(call.arguments?.[2], 'shell'), true),
+  },
+  // --- prototype pollution in outdated libraries ---
+  ...POLLUTING.map(({ module, fn, fixed, args }): SinkSpec => ({
+    kind: 'prototype-pollution',
+    rule: TAINT_RULES.prototypePollution,
+    args,
+    label: chainLabel,
+    note: `${module} before ${fixed} writes through \`__proto__\` keys; upgrade it`,
+    match: (c, _call, m) =>
+      (module === 'lodash'
+        ? fn.test(lodashFunction(c) ?? '')
+        : c.module === module && fn.test(c.path.join('.'))) && onlyBefore(m, module, fixed),
+  })),
+  // --- log injection ---
+  {
+    kind: 'log',
+    rule: TAINT_RULES.logInjection,
+    args: 'all',
+    label: chainLabel,
+    match: (c) =>
+      !c.module &&
+      c.chain.length === 2 &&
+      /^(console|logger|log)$/.test(c.chain[0]!) &&
+      /^(log|info|warn|error|debug|trace)$/.test(c.chain[1]!),
   },
   // --- code evaluation ---
   {
@@ -951,8 +1100,21 @@ export const SINKS: SinkSpec[] = [
     label: chainLabel,
     match: (c) =>
       (isResponseReceiver(c) && c.chain[c.chain.length - 1] === 'redirect') ||
+      c.chain.join('.') === 'Astro.redirect' ||
       c.chain.join('.') === 'NextResponse.redirect' ||
       (c.module === 'next/navigation' && ['redirect', 'permanentRedirect'].includes(c.path.join('.'))),
+  },
+  {
+    // Next.js follows external URLs passed to the router. Vue Router only navigates inside the app.
+    kind: 'redirect',
+    rule: TAINT_RULES.openRedirect,
+    args: [0],
+    label: chainLabel,
+    match: (c, call, ctx) =>
+      !c.module &&
+      ['router.push', 'router.replace'].includes(c.chain.join('.')) &&
+      !('vue-router' in ctx.dependencies || 'nuxt' in ctx.dependencies) &&
+      !(call.arguments?.[0] && ts.isObjectLiteralExpression(call.arguments[0])),
   },
   {
     kind: 'redirect',
@@ -969,9 +1131,33 @@ export const SINKS: SinkSpec[] = [
         'window.open',
         'document.location.assign',
         'document.location.replace',
-        'router.push',
-        'router.replace',
       ].includes(c.chain.join('.')),
+  },
+  {
+    kind: 'redirect',
+    rule: TAINT_RULES.openRedirect,
+    args: [0],
+    label: chainLabel,
+    match: (c) =>
+      /^(res|response|reply)$/.test(c.chain[0] ?? '') && c.chain[c.chain.length - 1] === 'location',
+  },
+  {
+    kind: 'redirect',
+    rule: TAINT_RULES.openRedirect,
+    args: [1],
+    label: label('the Location header'),
+    match: (c, call) =>
+      isResponseReceiver(c) &&
+      /^(setHeader|header|set)$/.test(c.chain[c.chain.length - 1]!) &&
+      stringValue(call.arguments?.[0])?.toLowerCase() === 'location',
+  },
+  {
+    kind: 'redirect',
+    rule: TAINT_RULES.openRedirect,
+    args: [1, 2],
+    focus: locationHeaderFocus,
+    label: label('the Location header'),
+    match: (c) => isResponseReceiver(c) && c.chain[c.chain.length - 1] === 'writeHead',
   },
   // --- server-side XSS ---
   {

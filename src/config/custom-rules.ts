@@ -1,5 +1,5 @@
 /**
- * Schema for user-defined rules (`rules.custom` in gmtest.config.json).
+ * Schema for user-defined rules (`rules.custom` in taintscan.config.json).
  *
  * Custom rules are declarative data, never code: they can be loaded from an
  * untrusted repository (e.g. a fork pull request) without executing anything.
@@ -20,6 +20,7 @@ export const RESERVED_RULE_PREFIXES = [
   'compose',
   'gha',
   'env',
+  'taintscan',
   'gmtest',
 ];
 
@@ -128,7 +129,7 @@ export const customRuleSchema = z
     /** Shown as the finding message for `call` rules. */
     message: z.string().min(1).max(500).optional(),
     match: z.discriminatedUnion('type', [taintMatch, callMatch]),
-    /** Examples checked by `gm rules --test`: each is the content of a TypeScript file. */
+    /** Examples checked by `taintscan rules --test`: each is the content of a TypeScript file. */
     tests: z
       .object({ vulnerable: z.array(example).default([]), safe: z.array(example).default([]) })
       .strict()

@@ -17,6 +17,7 @@ import { CUSTOM_ANALYZER_ID, customTaintSpecs, runCustomCallRules } from './cust
 import { JS_RULES, PATTERN_RULES, TAINT_RULES } from './rules-meta.js';
 import {
   AnalysisTimeoutError,
+  EMPTY_HEAP,
   TaintEngine,
   heapFactCount,
   type HeapFacts,
@@ -24,6 +25,8 @@ import {
 } from './taint/engine.js';
 
 const MONGO_COMPATIBLE = ['mongodb', 'marsdb', 'nedb', '@seald-io/nedb', 'mongojs', 'monk'];
+
+const FRAMEWORK_IMPORT = /(?:from|require\()\s*['"](express|react|mongoose|mongodb)['"]/g;
 
 /** Upper bound on whole-program taint passes (see request attribute discovery). */
 const MAX_TAINT_PASSES = 3;
@@ -36,6 +39,8 @@ const TAINT_RULE_IDS = new Set<string>([
 const OWNERSHIP_CHECK =
   /req\.user|req\.auth|request\.user|session\.user|currentUser|getServerSession|auth\(\)|userId|ownerId|owner\b|authorId|tenantId|accountId|organizationId|orgId|\bcan\(|authorize|ability|permission|policy|isAdmin|role|@UseGuards|ForbiddenException|403/i;
 
+const JS_KINDS = new Set(['javascript', 'typescript', 'component']);
+
 export const javascriptAnalyzer: Analyzer = {
   id: ANALYZER_ID,
   title: 'JavaScript/TypeScript static analysis',
@@ -43,12 +48,25 @@ export const javascriptAnalyzer: Analyzer = {
   isEnabled: (config) => (config.analysis.staticAnalysis ? true : 'analysis.staticAnalysis is disabled'),
 
   async run(ctx: AnalyzerContext): Promise<Finding[]> {
-    const jsFiles = ctx.files.filter((f) => f.kind === 'javascript' || f.kind === 'typescript');
+    const jsFiles = ctx.files.filter((f) => JS_KINDS.has(f.kind));
     const frameworks = new Set(ctx.project.frameworks);
     // Clients with the MongoDB query API (operators like $ne/$gt/$where are interpreted).
     if (MONGO_COMPATIBLE.some((d) => d in ctx.project.dependencies)) frameworks.add('mongodb');
     if ('ldapjs' in ctx.project.dependencies || 'ldapts' in ctx.project.dependencies) frameworks.add('ldap');
     const taintEnabled = ctx.config.analysis.taintAnalysis;
+
+    // Whole-program cache: results depend on every JS/TS file, so the cache key is the hash of all of them.
+    const hashes = new Map<string, string>();
+    for (const f of jsFiles) {
+      try {
+        const content = readFileSync(f.absPath);
+        hashes.set(f.relPath, sha256(content));
+        // Dependencies may be declared elsewhere (hoisted, global, no package.json): imports count too.
+        for (const m of content.toString('utf8').matchAll(FRAMEWORK_IMPORT)) frameworks.add(m[1]!);
+      } catch {
+        hashes.set(f.relPath, 'unreadable');
+      }
+    }
 
     for (const rule of JS_RULES) {
       if (!ctx.isRuleEnabled(rule.id))
@@ -80,15 +98,6 @@ export const javascriptAnalyzer: Analyzer = {
     const activeCustom = customRules.filter((r) => ctx.isRuleEnabled(r.id));
     const customTaint = customTaintSpecs(activeCustom);
 
-    // Whole-program cache: results depend on every JS/TS file, so the cache key is the hash of all of them.
-    const hashes = new Map<string, string>();
-    for (const f of jsFiles) {
-      try {
-        hashes.set(f.relPath, sha256(readFileSync(f.absPath)));
-      } catch {
-        hashes.set(f.relPath, 'unreadable');
-      }
-    }
     const programHash = sha256(
       [...hashes.entries()].map(([k, v]) => `${k}:${v}`).join('\n') + [...frameworks].sort().join(','),
     );
@@ -106,10 +115,13 @@ export const javascriptAnalyzer: Analyzer = {
     const started = Date.now();
     const build = buildProgram({
       root: ctx.project.root,
-      files: new Map(jsFiles.map((f) => [f.absPath, f.relPath])),
+      files: new Map(jsFiles.map((f) => [programPath(f), f.relPath])),
+      components: new Map(
+        jsFiles.filter((f) => f.kind === 'component').map((f) => [programPath(f), f.absPath]),
+      ),
       maxFileSize: ctx.config.scan.maxFileSize,
     });
-    const byAbs = new Map(jsFiles.map((f) => [f.absPath, f]));
+    const byAbs = new Map(jsFiles.map((f) => [programPath(f), f]));
     const relOf = (sf: ts.SourceFile) => byAbs.get(normalizeAbs(sf.fileName))?.relPath;
     ctx.logger.verbose(`javascript: built program for ${jsFiles.length} files in ${Date.now() - started} ms`);
 
@@ -126,7 +138,7 @@ export const javascriptAnalyzer: Analyzer = {
     const facts = emptyFacts();
     const sources = new Map<DiscoveredFile, ts.SourceFile>();
     for (const f of jsFiles) {
-      const sf = build.program.getSourceFile(f.absPath);
+      const sf = build.program.getSourceFile(programPath(f));
       if (!sf) continue;
       sources.set(f, sf);
       try {
@@ -143,7 +155,7 @@ export const javascriptAnalyzer: Analyzer = {
     // until no new facts appear.
     const taintResults = new Map<DiscoveredFile, SinkHit[] | Error>();
     if (taintEnabled) {
-      let heap: HeapFacts = { requestAttributes: new Map(), classFields: new Map() };
+      let heap: HeapFacts = EMPTY_HEAP;
       for (let pass = 1; pass <= MAX_TAINT_PASSES; pass++) {
         const engine = new TaintEngine({ ...engineOptions, heap });
         taintResults.clear();
@@ -162,7 +174,7 @@ export const javascriptAnalyzer: Analyzer = {
         const found = engine.heapFacts();
         if (heapFactCount(found) === heapFactCount(heap)) break;
         ctx.logger.verbose(
-          `javascript: taint pass ${pass} found untrusted data stored in ${heapFactCount(found) - heapFactCount(heap)} request attribute(s)/class field(s); re-analyzing`,
+          `javascript: taint pass ${pass} found untrusted data stored in ${heapFactCount(found) - heapFactCount(heap)} request attribute(s)/class field(s)/event(s); re-analyzing`,
         );
         heap = found;
         if (pass === MAX_TAINT_PASSES)
@@ -182,7 +194,7 @@ export const javascriptAnalyzer: Analyzer = {
       if (!sf) {
         outcome = {
           status: 'parse-failed',
-          reason: build.readFailures.get(file.absPath) ?? 'file could not be loaded',
+          reason: build.readFailures.get(programPath(file)) ?? 'file could not be loaded',
         };
         ctx.coverage.record(file.relPath, ANALYZER_ID, outcome);
         ctx.coverage.failure({ analyzer: ANALYZER_ID, file: file.relPath, message: outcome.reason });
@@ -214,7 +226,7 @@ export const javascriptAnalyzer: Analyzer = {
           }
           for (const hit of hits) {
             if (!ruleActive(hit.rule.id)) continue;
-            if (isCliNonExecution(hit)) continue;
+            if (isCliNonExecution(hit) || isLocalNuisance(hit)) continue;
             if (hit.kind === 'idor' && !idorPlausible(hit)) continue;
             findings.push(hitToFinding(hit, testFile));
           }
@@ -257,6 +269,9 @@ export const javascriptAnalyzer: Analyzer = {
   },
 };
 
+/** Component scripts are compiled under a TypeScript name, so `import './A.vue'` resolves to them. */
+const programPath = (f: DiscoveredFile) => (f.kind === 'component' ? `${f.absPath}.ts` : f.absPath);
+
 function normalizeAbs(fileName: string): string {
   return path.resolve(fileName);
 }
@@ -288,6 +303,12 @@ function isCliNonExecution(hit: SinkHit): boolean {
   );
 }
 
+/** Slow patterns and log lines only matter when a remote party supplies the input to a server. */
+function isLocalNuisance(hit: SinkHit): boolean {
+  const o = hit.taint.origin;
+  return (hit.kind === 'redos' || hit.kind === 'log') && o.type === 'source' && o.kind === 'browser';
+}
+
 function hitToFinding(hit: SinkHit, testFile: boolean): Finding {
   const origin = hit.taint.origin;
   const sourceLabel = origin.label;
@@ -306,6 +327,12 @@ function hitToFinding(hit: SinkHit, testFile: boolean): Finding {
   if (origin.type === 'source' && origin.kind === 'browser' && hit.kind === 'ssrf') {
     severity = cap(severity, 'medium');
     notes.push('The request is made from the browser (client-side request forgery).');
+  }
+  if (hit.taint.assumed) {
+    confidence = 'low';
+    notes.push(
+      `taintscan cannot see the code of ${hit.taint.assumed} and assumes that it returns its input.`,
+    );
   }
   if (hit.taint.validated) {
     confidence = 'low';

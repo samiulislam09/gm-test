@@ -1,5 +1,5 @@
 /**
- * Programmatic API. The CLI (`gm test`) is a thin layer over `scan()`.
+ * Programmatic API. The CLI (`taintscan test`) is a thin layer over `scan()`.
  */
 export { scan, type ScanOptions, type ScanResult, type ScanMeta } from './core/scanner.js';
 export { buildReportModel, render, type ReportModel, type ReportOptions } from './reporting/index.js';

@@ -1,0 +1,6 @@
+---
+// @safe ssrf
+const { title } = Astro.props;
+const r = await fetch('https://api.example.com/x');
+---
+<h1>{title}</h1>

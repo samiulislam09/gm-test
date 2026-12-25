@@ -1,20 +1,20 @@
-# gmtest
+# taintscan
 
 **Zero-AI, local-first application security testing for JavaScript and TypeScript.**
 
 ```bash
-npm install -D @sawon19/gmtest
-npx gm test
+npm install -D taintscan
+npx taintscan test
 ```
 
-gmtest finds vulnerabilities in your code, configuration and dependencies with
+taintscan finds vulnerabilities in your code, configuration and dependencies with
 deterministic static analysis — taint tracking through the TypeScript compiler,
 framework-aware entry points, secret detection, infrastructure checks and
 lockfile analysis. No AI model, no API key, no account, and your source code
 never leaves your machine.
 
 ```text
-gmtest Security Test  v1.1.0 · shop-api · full scan · 0.4s
+taintscan Security Test  v1.1.0 · shop-api · full scan · 0.4s
 
 1. [CRITICAL] SQL injection (js/sql-injection, confidence: high)
    src/service.js:8:10
@@ -45,17 +45,17 @@ Coverage: 96.4% = (analyzed + 0.5 × partially analyzed) ÷ (discovered − excl
 
 | Area           | Examples                                                                                                                                                                                                                                                                                 |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Injection      | SQL, NoSQL (operator injection, `$where`), prototype pollution (incl. recursive merge and path-setter helpers), LDAP, OS command, code (`eval`, `Function`, `vm`), unsafe deserialization (node-serialize, js-yaml 3.x), template injection, RegExp injection                            |
-| XSS            | reflected (`res.send`), DOM (`innerHTML`, `document.write`, jQuery), React `dangerouslySetInnerHTML`, `javascript:` URLs in JSX                                                                                                                                                          |
+| Injection      | SQL, NoSQL (operator injection, `$where`), prototype pollution (incl. recursive merge and path-setter helpers), LDAP, OS command, code (`eval`, `Function`, `vm`), unsafe deserialization (node-serialize, js-yaml 3.x), template injection, RegExp injection, ReDoS, log injection      |
+| XSS            | reflected (`res.send`), stored (database values in HTML responses), Vue/Svelte/Astro raw HTML, DOM (`innerHTML`, `document.write`, jQuery), React `dangerouslySetInnerHTML`, `javascript:` URLs in JSX                                                                                   |
 | Network        | SSRF, open redirects, disabled TLS verification, obsolete TLS, cleartext HTTP                                                                                                                                                                                                            |
 | Auth & API     | weak password hashing, plaintext password comparison, JWT `none`/decode-without-verify, insecure cookies/sessions, CORS, mass assignment, potential IDOR, sensitive routes without auth, auth routes without rate limiting, missing security headers, error disclosure, oversized bodies |
 | Files          | path traversal, unrestricted uploads, predictable temp files, Zip Slip                                                                                                                                                                                                                   |
-| Crypto         | MD5/SHA-1, DES/RC4/ECB, `Math.random()` for secrets, hardcoded keys                                                                                                                                                                                                                      |
+| Crypto         | MD5/SHA-1, DES/RC4/ECB, `Math.random()` for secrets, hardcoded keys, constant IVs, timing-unsafe comparison of signatures                                                                                                                                                                |
 | Secrets        | 16 provider patterns + entropy-filtered generic credentials, always redacted                                                                                                                                                                                                             |
 | Infrastructure | Dockerfile, docker-compose, GitHub Actions (script injection, pwn requests, pinning), committed `.env`                                                                                                                                                                                   |
 | Dependencies   | lockfile integrity, drift, git/http sources, install scripts; known CVEs via OSV with `--online`                                                                                                                                                                                         |
 
-See the full [rule catalog](docs/rules.md) (94 rules) and the honest
+See the full [rule catalog](docs/rules.md) (101 rules) and the honest
 [feature matrix](docs/feature-matrix.md) of what is implemented, partial and unsupported.
 
 ## How it works
@@ -78,35 +78,37 @@ See the full [rule catalog](docs/rules.md) (94 rules) and the honest
 ## Install
 
 ```bash
-npm install -D @sawon19/gmtest     # per project (recommended — version pinned in package.json)
-npx gm test
+npm install -D taintscan     # per project (recommended — version pinned in package.json)
+npx taintscan test
 
-npm install -g @sawon19/gmtest     # global
-gm test
+npm install -g taintscan     # global
+taintscan test
 ```
 
-A global `gm` automatically runs the project's local gmtest when one is
+A global `taintscan` automatically runs the project's local taintscan when one is
 installed, so every developer and CI job uses the version pinned in
 `package.json`. See [installation](docs/installation.md) for resolution
-rules — and a note on the `gm` alias defined by oh-my-zsh's git plugin
-(use the `gmtest` executable or `unalias gm`).
+rules.
+
+Upgrading from `@sawon19/gmtest`? The `gm` command and `gmtest.config.json` still
+work; see [migrating](docs/installation.md#migrating-from-sawon19gmtest).
 
 Requires Node.js ≥ 22.12 on Linux, macOS or Windows.
 
 ## Usage
 
 ```bash
-gm test                        # scan the current project
-gm test --changed              # only files changed vs HEAD (plus untracked)
-gm test --strict               # fail on any finding or incomplete analysis
-gm test --format sarif -o reports/   # GitHub Code Scanning
-gm test --format html -o reports/    # searchable HTML report
-gm test --online               # also query OSV for known vulnerable dependencies (cached locally)
-gm test --json                 # shorthand for --format json (also --sarif, --html)
-gm init --script               # create gmtest.config.json and "npm run security"
-gm rules js/sql-injection      # explain a rule
-gm rules --test                # run the examples of your custom rules
-gm report --format json        # re-render the last scan
+taintscan test                        # scan the current project
+taintscan test --changed              # only files changed vs HEAD (plus untracked)
+taintscan test --strict               # fail on any finding or incomplete analysis
+taintscan test --format sarif -o reports/   # GitHub Code Scanning
+taintscan test --format html -o reports/    # searchable HTML report
+taintscan test --online               # also query OSV for known vulnerable dependencies (cached locally)
+taintscan test --json                 # shorthand for --format json (also --sarif, --html)
+taintscan init --script               # create taintscan.config.json and "npm run security"
+taintscan rules js/sql-injection      # explain a rule
+taintscan rules --test                # run the examples of your custom rules
+taintscan report --format json        # re-render the last scan
 ```
 
 A scan that could not analyze everything in scope ends with **⚠ Passed with
@@ -124,27 +126,27 @@ Full reference: [CLI](docs/cli.md) · [configuration](docs/configuration.md) ·
 
 ## Custom rules
 
-Add project-specific rules to `gmtest.config.json` — data-flow rules
+Add project-specific rules to `taintscan.config.json` — data-flow rules
 ("untrusted input must not reach `billing.rawQuery()`") and call rules ("`sign()`
 without an `algorithm` option"). They are declarative, never executed as code,
-and testable with `gm rules --test`. See [custom rules](docs/custom-rules.md).
+and testable with `taintscan rules --test`. See [custom rules](docs/custom-rules.md).
 
 ## Runtime protection (optional)
 
-Static analysis and runtime protection are different things. `@sawon19/gmtest/runtime`
+Static analysis and runtime protection are different things. `taintscan/runtime`
 offers small, dependency-free, opt-in middleware — security headers, rate
 limiting, request size limits, secure cookie defaults and security event
 logging — that only takes effect where you mount it:
 
 ```js
-import { securityHeaders, rateLimit } from '@sawon19/gmtest/runtime';
+import { securityHeaders, rateLimit } from 'taintscan/runtime';
 app.use(securityHeaders());
 app.post('/login', rateLimit({ windowMs: 60_000, max: 5 }), login);
 ```
 
-## What gmtest is not
+## What taintscan is not
 
-No scanner finds every vulnerability. gmtest reports what its analyzers can
+No scanner finds every vulnerability. taintscan reports what its analyzers can
 detect and tells you exactly what it did not analyze. A passing run is not a
 security guarantee — combine it with code review, dependency monitoring,
 dynamic testing and threat modeling. See [limitations](docs/limitations.md).

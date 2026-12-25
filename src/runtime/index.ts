@@ -1,7 +1,7 @@
 /**
- * gmtest/runtime — optional, opt-in runtime protections.
+ * taintscan/runtime — optional, opt-in runtime protections.
  *
- * This is NOT part of `gm test`. Static analysis never installs or enables
+ * This is NOT part of `taintscan test`. Static analysis never installs or enables
  * anything at runtime; these helpers only take effect where you explicitly
  * mount them. They have no dependencies and work with Express, Connect and
  * plain `node:http` (anything with `(req, res, next)` and `res.setHeader`).
@@ -184,7 +184,8 @@ const EVENT_TYPES: Record<number, SecurityEvent['type']> = {
 
 /** Emits a structured event for 401/403/413/429/5xx responses. Never logs bodies, headers or query strings. */
 export function securityEventLogger(
-  sink: (e: SecurityEvent) => void = (e) => console.warn(JSON.stringify({ gmtest: 'security-event', ...e })),
+  sink: (e: SecurityEvent) => void = (e) =>
+    console.warn(JSON.stringify({ taintscan: 'security-event', ...e })),
 ): Middleware {
   return (req, res, next) => {
     res.on('finish', () => {

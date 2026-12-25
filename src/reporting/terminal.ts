@@ -51,7 +51,7 @@ export function renderTerminal(model: ReportModel, opts: TerminalOptions): strin
   const line = (s = '') => out.push(s);
 
   line(
-    c.bold(`gmtest Security Test`) +
+    c.bold(`taintscan Security Test`) +
       c.dim(
         `  v${result.meta.version} · ${clean(result.meta.projectName)} · ${result.meta.mode} scan · ${(result.meta.durationMs / 1000).toFixed(1)}s`,
       ),
@@ -166,7 +166,7 @@ export function renderTerminal(model: ReportModel, opts: TerminalOptions): strin
   } else {
     line(c.green(`✔ Passed`) + failsOn);
   }
-  line(c.dim('A clean result means gmtest found no issues it can detect — not that the code is secure.'));
+  line(c.dim('A clean result means taintscan found no issues it can detect — not that the code is secure.'));
   return `${out.join('\n')}\n`;
 }
 

@@ -1,69 +1,81 @@
 # Installation
 
-gmtest is published to npm as **`gmtest`** and installs two executables:
-**`gm`** (primary) and **`gmtest`** (identical alias). Node.js ≥ 22.12 is required.
+taintscan is published to npm as **`taintscan`** and installs the `taintscan`
+executable. The former names `gm` and `gmtest` still work as aliases. Node.js ≥ 22.12 is required.
 
 ## Per project (recommended)
 
 ```bash
-npm install -D @sawon19/gmtest
-npx gm test
+npm install -D taintscan
+npx taintscan test
 ```
 
 Add a script so everyone runs the same command:
 
 ```bash
-npx gm init --script        # adds "security": "gm test" to package.json
+npx taintscan init --script        # adds "security": "taintscan test" to package.json
 npm run security
 ```
 
 ## Global
 
 ```bash
-npm install -g @sawon19/gmtest
-gm test
+npm install -g taintscan
+taintscan test
 ```
 
 ## Which version runs? (resolution rules)
 
-The `gm` launcher (`bin/gm.js`) decides which installation to run, in this order:
+The `taintscan` launcher (`bin/taintscan.js`) decides which installation to run, in this order:
 
 1. **Project-local wins.** Starting from the current working directory and
-   walking up, the first `node_modules/@sawon19/gmtest` found is used — even when you
-   typed a global `gm`. This mirrors eslint/jest/prettier: the version pinned in
+   walking up, the first `node_modules/taintscan` found is used — even when you
+   typed a global `taintscan`. This mirrors eslint/jest/prettier: the version pinned in
    the project's `package.json` is what CI and every developer run.
 2. Otherwise, the installation that owns the invoked executable runs.
-3. `gm --no-local …` or `GMTEST_NO_LOCAL=1` disables step 1.
+3. `taintscan --no-local …` or `TAINTSCAN_NO_LOCAL=1` disables step 1.
 
 The launcher never silently falls back: if the project-local installation is
-incomplete, `gm` exits with code 2 and explains how to fix it. Global and local
+incomplete, `taintscan` exits with code 2 and explains how to fix it. Global and local
 installs run the exact same engine (one package, one code path); the install
 tests in `tests/install/` assert that both produce identical findings.
 
 Check what is running:
 
 ```bash
-gm version            # version, installation path, whether it delegated to local
-gm test --verbose     # prints the same at the start of a scan
+taintscan version            # version, installation path, whether it delegated to local
+taintscan test --verbose     # prints the same at the start of a scan
 ```
 
-## The `gm` name and other tools
+## Migrating from `@sawon19/gmtest`
 
-`gm` is also used by:
+The package was called `@sawon19/gmtest` up to 1.1.0. Uninstall the old package
+first: both install the `gm` and `gmtest` commands, so npm refuses to install
+them side by side globally.
 
-- **oh-my-zsh's git plugin**, which defines `alias gm='git merge'`. A shell alias
-  takes precedence over executables, so typing `gm test` would run `git merge test`.
-  Use `gmtest test`, `npx gm test`, `npm run security`, or add `unalias gm` to
-  your `~/.zshrc` after oh-my-zsh is loaded.
-- **GraphicsMagick**, whose binary is also named `gm`. Whichever comes first in
-  `PATH` wins; use `gmtest` or `npx gm` if you need both.
+```bash
+npm uninstall -D @sawon19/gmtest && npm install -D taintscan
+# global: npm uninstall -g @sawon19/gmtest && npm install -g taintscan
+```
 
-The npm package `gm` (a GraphicsMagick wrapper library) does not install an
-executable and does not conflict.
+Keeps working without changes: the `gm` and `gmtest` commands, `gmtest.config.*`
+files, `gmtest-ignore` comments and the `GMTEST_NO_LOCAL` / `GMTEST_DEBUG` variables.
+A project that still pins `@sawon19/gmtest` keeps running that version.
+
+You need to change:
+
+- imports: `@sawon19/gmtest/runtime` → `taintscan/runtime`;
+- `.gitignore`: the cache moved from `.gmtest/` to `.taintscan/`;
+- anything that reads reports: the default file name is `taintscan-report.*`, and the
+  tool name in JSON and SARIF is `taintscan`. GitHub Code Scanning treats it as a new
+  tool, so alerts from the old name are closed and reopened under the new one.
+
+The `gm` alias can clash with oh-my-zsh's git plugin (`alias gm='git merge'`) and with
+GraphicsMagick's `gm` binary. Use `taintscan`, which has neither problem.
 
 ## Uninstall
 
 ```bash
-npm uninstall -D @sawon19/gmtest     # or: npm uninstall -g @sawon19/gmtest
-rm -rf .gmtest              # local cache and last-scan file
+npm uninstall -D taintscan     # or: npm uninstall -g taintscan
+rm -rf .taintscan              # local cache and last-scan file
 ```

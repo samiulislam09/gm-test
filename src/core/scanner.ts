@@ -39,7 +39,7 @@ export interface SuppressedFinding {
 }
 
 export interface ScanMeta {
-  tool: 'gmtest';
+  tool: 'taintscan';
   version: string;
   engine: string;
   startedAt: string;
@@ -107,7 +107,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
       frameworks: project.frameworks,
     }),
   );
-  const cacheDir = path.join(root, '.gmtest');
+  const cacheDir = path.join(root, '.taintscan');
   let cache: FileCache = new NoopCache();
   if (opts.useCache !== false) {
     try {
@@ -189,7 +189,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   }
 
   const meta: ScanMeta = {
-    tool: 'gmtest',
+    tool: 'taintscan',
     version: VERSION,
     engine: ENGINE_REVISION,
     startedAt: new Date(started).toISOString(),
@@ -216,12 +216,12 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   };
 }
 
-const INLINE_IGNORE = /gmtest-ignore(-next-line|-line)?(?:\s+([\w/*.,-]+))?/;
+const INLINE_IGNORE = /(?:taintscan|gmtest)-ignore(-next-line|-line)?(?:\s+([\w/*.,-]+))?/;
 
 /**
  * Suppressions come from two places, both of which must give a reason or rule:
  *  - config `ignore` entries (by fingerprint, rule and/or path glob);
- *  - inline comments: `// gmtest-ignore-next-line js/sql-injection -- reason`.
+ *  - inline comments: `// taintscan-ignore-next-line js/sql-injection -- reason`.
  * Suppressed findings are kept in the report for auditability.
  */
 function applySuppressions(
@@ -274,7 +274,7 @@ function applySuppressions(
       );
     };
     if (check(same, false) || check(prev, true)) {
-      suppressed.push({ finding: f, reason: 'inline gmtest-ignore comment' });
+      suppressed.push({ finding: f, reason: 'inline taintscan-ignore comment' });
       continue;
     }
     kept.push(f);

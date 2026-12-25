@@ -2,5 +2,5 @@ dist
 node_modules
 fixtures
 coverage
-.gmtest
+.taintscan
 package-lock.json

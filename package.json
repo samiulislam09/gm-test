@@ -1,7 +1,7 @@
 {
-  "name": "@sawon19/gmtest",
-  "version": "1.1.0",
-  "description": "Zero-AI, local-first application security testing toolkit for JavaScript and TypeScript projects. Run `gm test`.",
+  "name": "taintscan",
+  "version": "2.0.0",
+  "description": "Zero-AI, local-first application security testing toolkit for JavaScript and TypeScript projects. Run `taintscan test`.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -13,8 +13,9 @@
   },
   "type": "module",
   "bin": {
-    "gm": "bin/gm.js",
-    "gmtest": "bin/gm.js"
+    "taintscan": "bin/taintscan.js",
+    "gm": "bin/taintscan.js",
+    "gmtest": "bin/taintscan.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

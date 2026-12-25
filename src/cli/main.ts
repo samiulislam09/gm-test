@@ -10,15 +10,15 @@ import { rulesCommand } from './commands/rules.js';
 import { testCommand } from './commands/test.js';
 import { versionCommand } from './commands/version.js';
 
-/** Information passed from the `bin/gm.js` launcher about which installation is running. */
+/** Information passed from the `bin/taintscan.js` launcher about which installation is running. */
 export interface LauncherInfo {
   /** Package root of the executable the user invoked (global or local). */
   invokedFrom: string;
   /** Package root actually running. */
   runningFrom: string;
-  /** True when a global `gm` delegated to the project's local installation. */
+  /** True when a global `taintscan` delegated to the project's local installation. */
   delegated: boolean;
-  /** True when local resolution was disabled with --no-local / GMTEST_NO_LOCAL=1. */
+  /** True when local resolution was disabled with --no-local / TAINTSCAN_NO_LOCAL=1. */
   localDisabled: boolean;
 }
 
@@ -37,10 +37,12 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
   let exitCode: number = EXIT_CODES.ok;
 
   const program = new Command()
-    .name('gm')
-    .description('gmtest — zero-AI, local-first application security testing for JavaScript and TypeScript.')
-    .version(VERSION, '-V, --version', 'print the gmtest version')
-    .showHelpAfterError('(run `gm help` for usage)')
+    .name('taintscan')
+    .description(
+      'taintscan — zero-AI, local-first application security testing for JavaScript and TypeScript.',
+    )
+    .version(VERSION, '-V, --version', 'print the taintscan version')
+    .showHelpAfterError('(run `taintscan help` for usage)')
     .configureOutput({ writeOut: (s) => stdout.write(s), writeErr: (s) => stderr.write(s) })
     .exitOverride();
 
@@ -80,15 +82,15 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
     .addOption(new Option('--sarif', 'shorthand for --format sarif').conflicts(['format', 'html']))
     .addOption(new Option('--html', 'shorthand for --format html').conflicts(['format']))
     .option('-o, --output <path>', 'write the report to this file or directory')
-    .option('-c, --config <path>', 'path to a gmtest config file')
-    .option('--allow-config-exec', 'allow loading gmtest.config.js/.ts (executes code from the project)')
+    .option('-c, --config <path>', 'path to a taintscan config file')
+    .option('--allow-config-exec', 'allow loading taintscan.config.js/.ts (executes code from the project)')
     .option('--online', 'enable network lookups (OSV vulnerability database) for dependency analysis')
     .addOption(
       new Option('--offline', 'disable all network lookups, even if the config enables them').conflicts(
         'online',
       ),
     )
-    .option('--no-cache', 'do not read or write the local cache (.gmtest/)')
+    .option('--no-cache', 'do not read or write the local cache (.taintscan/)')
     .option('--no-color', 'disable colored output')
     .option('-v, --verbose', 'verbose output: full traces, all coverage notes, version resolution')
     .option('-q, --quiet', 'only print the report')
@@ -103,9 +105,9 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
 
   program
     .command('init')
-    .description('create a gmtest.config.json in the project root')
+    .description('create a taintscan.config.json in the project root')
     .option('--force', 'overwrite an existing config file')
-    .option('--script', 'add a "security": "gm test" script to package.json')
+    .option('--script', 'add a "security": "taintscan test" script to package.json')
     .action(async (opts) => {
       exitCode = await initCommand(opts, { cwd, stdout });
     });
@@ -116,8 +118,8 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
     .argument('[ruleId]', 'rule to describe')
     .option('--json', 'output as JSON')
     .option('--test', "run custom rules' embedded examples (tests.vulnerable / tests.safe)")
-    .option('-c, --config <path>', 'path to a gmtest config file (for custom rules)')
-    .option('--allow-config-exec', 'allow loading gmtest.config.js/.ts (executes code from the project)')
+    .option('-c, --config <path>', 'path to a taintscan config file (for custom rules)')
+    .option('--allow-config-exec', 'allow loading taintscan.config.js/.ts (executes code from the project)')
     .action(async (ruleId: string | undefined, opts) => {
       exitCode = await rulesCommand(ruleId, opts, { stdout, stderr, cwd });
     });
@@ -125,15 +127,15 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
   program
     .command('config')
     .description('validate and print the resolved configuration')
-    .option('-c, --config <path>', 'path to a gmtest config file')
-    .option('--allow-config-exec', 'allow loading gmtest.config.js/.ts (executes code from the project)')
+    .option('-c, --config <path>', 'path to a taintscan config file')
+    .option('--allow-config-exec', 'allow loading taintscan.config.js/.ts (executes code from the project)')
     .action(async (opts) => {
       exitCode = await configCommand(opts, { cwd, stdout });
     });
 
   program
     .command('report')
-    .description('re-render the last scan (saved in .gmtest/last-scan.json) in another format')
+    .description('re-render the last scan (saved in .taintscan/last-scan.json) in another format')
     .addOption(
       new Option('--format <format>', 'report format')
         .choices(REPORT_FORMATS as unknown as string[])
@@ -177,18 +179,19 @@ export async function run(argv: string[], rc: RunContext = {}): Promise<number> 
       return EXIT_CODES.usage;
     }
     if (err instanceof CancelledError) {
-      stderr.write('gm: scan cancelled\n');
+      stderr.write('taintscan: scan cancelled\n');
       return EXIT_CODES.cancelled;
     }
     if (err instanceof UsageError) {
-      stderr.write(`gm: ${err.message}\n`);
+      stderr.write(`taintscan: ${err.message}\n`);
       return EXIT_CODES.usage;
     }
-    stderr.write(`gm: internal error: ${errorMessage(err)}\n`);
-    if (process.env.GMTEST_DEBUG && err instanceof Error && err.stack) stderr.write(`${err.stack}\n`);
+    stderr.write(`taintscan: internal error: ${errorMessage(err)}\n`);
+    if ((process.env.TAINTSCAN_DEBUG || process.env.GMTEST_DEBUG) && err instanceof Error && err.stack)
+      stderr.write(`${err.stack}\n`);
     else
       stderr.write(
-        'Set GMTEST_DEBUG=1 for a stack trace, and please report this at the project issue tracker.\n',
+        'Set TAINTSCAN_DEBUG=1 for a stack trace, and please report this at the project issue tracker.\n',
       );
     return EXIT_CODES.internal;
   }

@@ -1,7 +1,7 @@
 # Configuration
 
-gmtest works without configuration. To customize, run `gm init` or create
-`gmtest.config.json` in the project root:
+taintscan works without configuration. To customize, run `taintscan init` or create
+`taintscan.config.json` in the project root:
 
 ```json
 {
@@ -76,14 +76,14 @@ code 2 and a message naming the field — settings are never silently ignored.
 
 ## JavaScript / TypeScript config files
 
-`gmtest.config.js`, `.mjs`, `.cjs`, `.ts` and `.mts` are supported, but loading
-them executes code from the scanned repository, so gmtest requires
+`taintscan.config.js`, `.mjs`, `.cjs`, `.ts` and `.mts` are supported, but loading
+them executes code from the scanned repository, so taintscan requires
 `--allow-config-exec`. A scanner that runs repository code would be a liability
 when scanning untrusted branches (e.g. pull requests from forks). TypeScript
 configs need Node.js ≥ 22.18 (native type stripping).
 
 ```ts
-// gmtest.config.ts — run with: gm test --allow-config-exec
-import { defineConfig } from '@sawon19/gmtest';
+// taintscan.config.ts — run with: taintscan test --allow-config-exec
+import { defineConfig } from 'taintscan';
 export default defineConfig({ report: { failOn: 'medium' } });
 ```

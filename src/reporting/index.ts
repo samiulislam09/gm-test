@@ -42,7 +42,7 @@ export interface OutputTarget {
 
 /**
  * Resolves the report file path. A directory (existing, or a path without an
- * extension) receives `gmtest-report.<ext>`. Refuses to write through symlinks
+ * extension) receives `taintscan-report.<ext>`. Refuses to write through symlinks
  * and refuses config-provided paths that escape the project root.
  */
 export function resolveOutputPath(t: OutputTarget): string {
@@ -53,7 +53,7 @@ export function resolveOutputPath(t: OutputTarget): string {
     );
   }
   const isDir = (existsSync(base) && statSync(base).isDirectory()) || path.extname(base) === '';
-  const file = isDir ? path.join(base, `gmtest-report.${REPORT_EXTENSIONS[t.format]}`) : base;
+  const file = isDir ? path.join(base, `taintscan-report.${REPORT_EXTENSIONS[t.format]}`) : base;
   if (existsSync(file) && lstatSync(file).isSymbolicLink()) {
     throw new UsageError(`Refusing to overwrite symbolic link ${file}.`);
   }

@@ -30,16 +30,17 @@ export async function reportCommand(
     : path.join(findProjectRoot(io.cwd), LAST_SCAN_FILE);
   if (!existsSync(file)) {
     throw new UsageError(
-      `No saved scan found at ${file}. Run \`gm test\` first (the scan is saved unless --no-cache is used).`,
+      `No saved scan found at ${file}. Run \`taintscan test\` first (the scan is saved unless --no-cache is used).`,
     );
   }
   let result: ScanResult;
   try {
     result = JSON.parse(readFileSync(file, 'utf8')) as ScanResult;
-    if (result?.meta?.tool !== 'gmtest' || !Array.isArray(result.findings))
-      throw new Error('not a gmtest scan');
+    // 'gmtest': scans saved before the package was renamed.
+    if (!['taintscan', 'gmtest'].includes(result?.meta?.tool) || !Array.isArray(result.findings))
+      throw new Error('not a taintscan scan');
   } catch (err) {
-    throw new UsageError(`${file} is not a valid saved gmtest scan: ${(err as Error).message}`);
+    throw new UsageError(`${file} is not a valid saved taintscan scan: ${(err as Error).message}`);
   }
   const model = buildReportModel(result, {
     threshold: opts.severity ?? result.config.report.severityThreshold,

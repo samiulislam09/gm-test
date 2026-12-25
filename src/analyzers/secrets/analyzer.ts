@@ -15,7 +15,7 @@ const RULES = [...SECRET_PATTERNS.map((p) => p.rule), GENERIC_SECRET_RULE];
 
 /** Lockfiles contain integrity hashes that look like secrets but are not. */
 const SKIP_KINDS = new Set(['binary', 'lockfile']);
-const CODE_KINDS = new Set(['javascript', 'typescript', 'unsupported-code']);
+const CODE_KINDS = new Set(['javascript', 'typescript', 'component', 'unsupported-code']);
 const MAX_LINE = 20_000;
 
 export interface ScanTextOptions {

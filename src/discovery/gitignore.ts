@@ -3,7 +3,7 @@ import picomatch from 'picomatch';
 /**
  * Minimal, dependency-light implementation of .gitignore semantics.
  *
- * gmtest deliberately does not shell out to `git` for ignore resolution:
+ * taintscan deliberately does not shell out to `git` for ignore resolution:
  * repository-local git config (core.fsmonitor, filter drivers) can execute
  * arbitrary commands, and the scanned repository is untrusted.
  *

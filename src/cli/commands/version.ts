@@ -20,7 +20,7 @@ export async function versionCommand(
   } else {
     io.stdout.write(
       [
-        `gmtest ${info.version}`,
+        `taintscan ${info.version}`,
         `  installation: ${info.installation}${info.delegatedToLocal ? ' (project-local; delegated from global)' : ''}`,
         ...(info.delegatedToLocal ? [`  invoked via:  ${info.invokedFrom}`] : []),
         `  node:         ${info.node} (${info.platform})`,

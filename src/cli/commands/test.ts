@@ -38,20 +38,20 @@ export interface CommandIO {
   launcher?: LauncherInfo;
 }
 
-export const LAST_SCAN_FILE = path.join('.gmtest', 'last-scan.json');
+export const LAST_SCAN_FILE = path.join('.taintscan', 'last-scan.json');
 
 export async function testCommand(opts: TestOptions, io: CommandIO): Promise<number> {
   const logger = createLogger({ verbose: !!opts.verbose, quiet: !!opts.quiet, stream: io.stderr });
-  logger.verbose(`gmtest ${VERSION} (node ${process.version}, ${process.platform}-${process.arch})`);
+  logger.verbose(`taintscan ${VERSION} (node ${process.version}, ${process.platform}-${process.arch})`);
   if (io.launcher) {
     const l = io.launcher;
     if (l.delegated)
       logger.verbose(
-        `using the project's local gmtest installation at ${l.runningFrom} (invoked from ${l.invokedFrom})`,
+        `using the project's local taintscan installation at ${l.runningFrom} (invoked from ${l.invokedFrom})`,
       );
     else
       logger.verbose(
-        `using gmtest installed at ${l.runningFrom}${l.localDisabled ? ' (local resolution disabled)' : ''}`,
+        `using taintscan installed at ${l.runningFrom}${l.localDisabled ? ' (local resolution disabled)' : ''}`,
       );
   }
 
@@ -132,7 +132,7 @@ export async function testCommand(opts: TestOptions, io: CommandIO): Promise<num
 
 function saveLastScan(result: ScanResult, logger: ReturnType<typeof createLogger>): void {
   try {
-    const dir = path.join(result.meta.root, '.gmtest');
+    const dir = path.join(result.meta.root, '.taintscan');
     if (!ensureDir(dir)) return;
     writeFileSync(path.join(result.meta.root, LAST_SCAN_FILE), JSON.stringify(result), { mode: 0o600 });
   } catch (err) {

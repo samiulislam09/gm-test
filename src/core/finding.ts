@@ -51,7 +51,7 @@ export function createFinding(input: FindingInput): Finding {
     remediation: rule.remediation,
     references: [...rule.references],
     analyzer: rule.analyzer,
-    origin: input.origin ?? 'gmtest',
+    origin: input.origin ?? 'taintscan',
   };
   if (input.trace && input.trace.length > 0) finding.trace = input.trace;
   return finding;

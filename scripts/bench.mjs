@@ -6,7 +6,7 @@ import path from 'node:path';
 import { scan } from '../dist/index.js';
 
 const n = Number(process.argv[2] ?? 2000);
-const dir = process.argv[3] ?? mkdtempSync(path.join(os.tmpdir(), 'gmtest-bench-'));
+const dir = process.argv[3] ?? mkdtempSync(path.join(os.tmpdir(), 'taintscan-bench-'));
 mkdirSync(path.join(dir, 'src', 'routes'), { recursive: true });
 mkdirSync(path.join(dir, 'src', 'services'), { recursive: true });
 writeFileSync(

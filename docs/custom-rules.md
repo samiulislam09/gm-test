@@ -1,6 +1,6 @@
 # Custom rules
 
-Add project-specific rules to `gmtest.config.json` under `rules.custom`. They
+Add project-specific rules to `taintscan.config.json` under `rules.custom`. They
 run inside the same engine as the built-in rules, so custom findings get the
 same reports (terminal, JSON, SARIF, HTML), suppressions, severity overrides,
 coverage entries and — for data-flow rules — cross-module source-to-sink traces.
@@ -37,7 +37,7 @@ coverage entries and — for data-flow rules — cross-module source-to-sink tra
 
 ## Why declarative
 
-Custom rules are data, not code. gmtest is designed to be safe to run on
+Custom rules are data, not code. taintscan is designed to be safe to run on
 untrusted branches (for example pull requests from forks), and a rule format
 that executed JavaScript would let a pull request run code in your CI just by
 editing the config. For the same reason rules contain **no regular
@@ -46,17 +46,17 @@ matched by name with `*` wildcards and values by exact lists.
 
 ## Rule fields
 
-| Field                                 | Required | Description                                                                                                                                                       |
-| ------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                                  | yes      | `namespace/rule-name`, lowercase. Built-in namespaces (`js`, `next`, `secrets`, `deps`, `docker`, `compose`, `gha`, `env`, `gmtest`) are reserved. Must be unique |
-| `title`, `description`, `remediation` | yes      | Shown in every report                                                                                                                                             |
-| `severity`                            | yes      | `critical`, `high`, `medium`, `low`, `info`                                                                                                                       |
-| `confidence`                          | no       | `high`, `medium` (default), `low`                                                                                                                                 |
-| `category`                            | no       | e.g. `injection`, `auth`, `crypto`, `api` (default: `injection` for taint rules, `api` for call rules)                                                            |
-| `cwe`, `owasp`, `references`          | no       | `["CWE-89"]`, free-text OWASP IDs, URLs                                                                                                                           |
-| `message`                             | no       | Finding message for `call` rules                                                                                                                                  |
-| `match`                               | yes      | A `taint` or `call` matcher (below)                                                                                                                               |
-| `tests`                               | no       | `{ "vulnerable": [code…], "safe": [code…] }` for `gm rules --test`                                                                                                |
+| Field                                 | Required | Description                                                                                                                                                          |
+| ------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                                  | yes      | `namespace/rule-name`, lowercase. Built-in namespaces (`js`, `next`, `secrets`, `deps`, `docker`, `compose`, `gha`, `env`, `taintscan`) are reserved. Must be unique |
+| `title`, `description`, `remediation` | yes      | Shown in every report                                                                                                                                                |
+| `severity`                            | yes      | `critical`, `high`, `medium`, `low`, `info`                                                                                                                          |
+| `confidence`                          | no       | `high`, `medium` (default), `low`                                                                                                                                    |
+| `category`                            | no       | e.g. `injection`, `auth`, `crypto`, `api` (default: `injection` for taint rules, `api` for call rules)                                                               |
+| `cwe`, `owasp`, `references`          | no       | `["CWE-89"]`, free-text OWASP IDs, URLs                                                                                                                              |
+| `message`                             | no       | Finding message for `call` rules                                                                                                                                     |
+| `match`                               | yes      | A `taint` or `call` matcher (below)                                                                                                                                  |
+| `tests`                               | no       | `{ "vulnerable": [code…], "safe": [code…] }` for `taintscan rules --test`                                                                                            |
 
 ## Callee patterns
 
@@ -91,7 +91,7 @@ Report when untrusted data reaches the sink.
 | `sink.property`  | Only this property of an object-literal argument is the sink (e.g. `{ template: … }`) |
 | `sanitizers`     | Callee patterns whose return value is safe for this rule                              |
 
-Sources are gmtest's built-in sources: HTTP request data for Express, Koa,
+Sources are taintscan's built-in sources: HTTP request data for Express, Koa,
 Fastify, Hono, Next.js and NestJS, browser URL state, `postMessage`, WebSocket
 messages and CLI arguments. Taint is followed through variables, string
 building, function calls across modules, callbacks, promises, middleware
@@ -126,27 +126,27 @@ only `callee` reports every call of that API (useful to ban one).
 ## Testing rules
 
 ```bash
-gm rules --test                          # every custom rule with tests
-gm rules --test acme/billing-raw-query   # one rule
+taintscan rules --test                          # every custom rule with tests
+taintscan rules --test acme/billing-raw-query   # one rule
 ```
 
 Each example is scanned as `src/index.ts` of a temporary project that declares
 your project's dependencies, so framework detection (and therefore sources)
 matches. Every `vulnerable` example must produce at least one finding of the
 rule and every `safe` example none. The command exits with `1` when a rule
-fails, so it can run in CI next to `gm test`:
+fails, so it can run in CI next to `taintscan test`:
 
 ```yaml
-- run: npx gm rules --test
-- run: npx gm test --sarif --output gmtest.sarif
+- run: npx taintscan rules --test
+- run: npx taintscan test --sarif --output taintscan.sarif
 ```
 
 ## Managing custom rules
 
-- `gm rules` lists custom rules after the built-in ones; `gm rules <id>` shows
+- `taintscan rules` lists custom rules after the built-in ones; `taintscan rules <id>` shows
   one (its analyzer is `custom`).
 - `rules.disable` and `rules.severity` work with custom IDs (`"disable": ["acme/*"]`).
-- Inline suppressions work as usual: `// gmtest-ignore-next-line acme/billing-raw-query -- reason`.
+- Inline suppressions work as usual: `// taintscan-ignore-next-line acme/billing-raw-query -- reason`.
 - Changing a custom rule invalidates the cache.
 
 ## Limitations

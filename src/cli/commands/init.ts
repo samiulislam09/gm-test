@@ -54,9 +54,9 @@ export async function initCommand(
   const gitignore = path.join(root, '.gitignore');
   if (existsSync(gitignore)) {
     const text = readFileSync(gitignore, 'utf8');
-    if (!/^\/?\.gmtest\/?\s*$/m.test(text)) {
-      writeFileSync(gitignore, `${text.endsWith('\n') || text === '' ? text : `${text}\n`}.gmtest/\n`);
-      io.stdout.write('Added .gmtest/ (local cache) to .gitignore\n');
+    if (!/^\/?\.taintscan\/?\s*$/m.test(text)) {
+      writeFileSync(gitignore, `${text.endsWith('\n') || text === '' ? text : `${text}\n`}.taintscan/\n`);
+      io.stdout.write('Added .taintscan/ (local cache) to .gitignore\n');
     }
   }
 
@@ -66,18 +66,20 @@ export async function initCommand(
     const raw = readFileSync(pkgFile, 'utf8');
     const pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
     pkg.scripts ??= {};
-    if (pkg.scripts.security && pkg.scripts.security !== 'gm test') {
+    if (pkg.scripts.security && pkg.scripts.security !== 'taintscan test') {
       io.stdout.write(
         `package.json already has a "security" script (${pkg.scripts.security}); left unchanged.\n`,
       );
     } else {
-      pkg.scripts.security = 'gm test';
+      pkg.scripts.security = 'taintscan test';
       const indent = /^(\s+)"/m.exec(raw)?.[1] ?? '  ';
       writeFileSync(pkgFile, `${JSON.stringify(pkg, null, indent)}\n`);
-      io.stdout.write('Added "security": "gm test" to package.json scripts (run with `npm run security`)\n');
+      io.stdout.write(
+        'Added "security": "taintscan test" to package.json scripts (run with `npm run security`)\n',
+      );
     }
   }
   if (project.frameworks.length) io.stdout.write(`Detected frameworks: ${project.frameworks.join(', ')}\n`);
-  io.stdout.write('Next: run `gm test`\n');
+  io.stdout.write('Next: run `taintscan test`\n');
   return EXIT_CODES.ok;
 }

@@ -1,5 +1,5 @@
 /**
- * Core domain types shared by every gmtest module.
+ * Core domain types shared by every taintscan module.
  *
  * These types form the stable contract between discovery, analyzers,
  * coverage accounting and reporting. Reporters must only depend on these.
@@ -52,8 +52,8 @@ export interface Evidence {
   snippet: string;
 }
 
-/** Where a finding came from: gmtest's own analyzers, or an external tool adapter. */
-export type FindingOrigin = 'gmtest' | `external:${string}`;
+/** Where a finding came from: taintscan's own analyzers, or an external tool adapter. */
+export type FindingOrigin = 'taintscan' | `external:${string}`;
 
 export interface Finding {
   /** Stable fingerprint used for deduplication and baselines. */
@@ -114,6 +114,7 @@ export type FileStatus = (typeof FILE_STATUSES)[number];
 export type FileKind =
   | 'javascript'
   | 'typescript'
+  | 'component'
   | 'dockerfile'
   | 'compose'
   | 'github-workflow'
